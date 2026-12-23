@@ -55,11 +55,8 @@ const media = [
   'hero.png',
 ]
 for (const name of media) {
-  let src = ren + name
+  const src = name.endsWith('.png') ? 'data/thumbnails/' + name : ren + name
   if (!existsSync(src)) throw Error('缺少素材 ' + src)
-  if (name.endsWith('.png')) {
-    src = 'data/thumbnails/' + name
-  }
   let body = await readFile(src)
   if (name.endsWith('.png')) body = await sharp(body).webp({ quality: 90, alphaQuality: 100 }).toBuffer()
   if (name.endsWith('.glb')) {
