@@ -1,0 +1,232 @@
+{
+  "searchTerms": {
+    "蹦极": [
+      "bungee jumping",
+      "Bungee Jumping",
+      "バンジージャンプ"
+    ],
+    "飞车": [
+      "car stunt",
+      "Auto Stunt",
+      "カー スタント"
+    ],
+    "赛车": [
+      "racing",
+      "Motorsport",
+      "カーレース"
+    ],
+    "转场": [
+      "video transition",
+      "Video Übergang",
+      "トランジション"
+    ],
+    "产品转场": [
+      "product reveal",
+      "Produktvideo",
+      "商品紹介"
+    ],
+    "开箱": [
+      "unboxing",
+      "Unboxing",
+      "開封"
+    ],
+    "慢动作": [
+      "slow motion",
+      "Zeitlupe",
+      "スローモーション"
+    ],
+    "滑雪": [
+      "skiing",
+      "Skifahren",
+      "スキー"
+    ],
+    "冲浪": [
+      "surfing",
+      "Surfen",
+      "サーフィン"
+    ],
+    "户外": [
+      "outdoor gear",
+      "Outdoor Ausrüstung",
+      "アウトドア"
+    ],
+    "徒步": [
+      "hiking",
+      "Wandern",
+      "ハイキング"
+    ],
+    "露营": [
+      "camping",
+      "Camping",
+      "キャンプ"
+    ],
+    "跑步": [
+      "running",
+      "Laufen",
+      "ランニング"
+    ],
+    "健身": [
+      "fitness",
+      "Fitness",
+      "フィットネス"
+    ],
+    "水壶": [
+      "water bottle",
+      "Trinkflasche",
+      "水筒"
+    ],
+    "保温杯": [
+      "insulated bottle",
+      "Thermoflasche",
+      "保温ボトル"
+    ],
+    "保温水壶": [
+      "insulated bottle",
+      "Thermoflasche",
+      "保温ボトル"
+    ],
+    "保温壶": [
+      "insulated bottle",
+      "Thermoflasche",
+      "保温ボトル"
+    ],
+    "运动水壶": [
+      "sports bottle",
+      "Sportflasche",
+      "スポーツボトル"
+    ],
+    "咖啡": [
+      "coffee",
+      "Kaffee",
+      "コーヒー"
+    ],
+    "耳机": [
+      "headphones",
+      "Kopfhörer",
+      "ヘッドホン"
+    ],
+    "圣诞节": [
+      "Christmas",
+      "Weihnachten",
+      "クリスマス"
+    ],
+    "黑五": [
+      "Black Friday",
+      "Black Friday",
+      "ブラックフライデー"
+    ]
+  },
+  "scenes": [
+    {
+      "visual": "蹦极回弹",
+      "words": "bungee|bungy|skydiving|free fall|freefall|蹦极|バンジー|スカイダイビング",
+      "idea": "用三维镜头模拟俯冲。在绳索绷紧的一帧停住，回弹时用商品轮廓接住运动轨迹，切到正面。",
+      "products": [
+        "户外水壶",
+        "运动相机",
+        "背包"
+      ]
+    },
+    {
+      "visual": "飞车跃出",
+      "words": "car stunt|car stunts|stunt car|car jump|car jumps|car drift|drifting|racing|motorsport|formula 1|f1|nascar|rennwagen|auto stunt|飞车|赛车|漂移|レースカー|カーレース|スタント|ドリフト",
+      "idea": "用三维模型模拟车辆跃起。车轮转到画面中心时对齐产品圆形细节，切到旋转的产品，再落回桌面。",
+      "products": [
+        "车载用品",
+        "户外水壶",
+        "音箱"
+      ]
+    },
+    {
+      "visual": "遮挡转场",
+      "words": "transition|transitions|match cut|product reveal|produktvideo|übergang|转场|トランジション|商品紹介",
+      "idea": "手掌遮住镜头，沿同一方向移开，切到产品微距。保持两帧构图一致，再拉远展示全貌。",
+      "products": [
+        "美妆",
+        "耳机",
+        "水壶"
+      ]
+    },
+    {
+      "visual": "慢镜悬停",
+      "words": "slow motion|slowmo|slow-mo|zeitlupe|慢动作|スローモーション",
+      "idea": "在三维场景里定格产品周围的水珠，镜头横移到标识，恢复常速后切到手持画面。",
+      "products": [
+        "保温杯",
+        "运动鞋",
+        "个护"
+      ]
+    },
+    {
+      "visual": "雪线切换",
+      "words": "snow|snowfall|ski|skiing|ski resort|snowboard|snowboarding|winter|schnee|skifahren|滑雪|スキー|スノーボード|雪景色",
+      "idea": "让前景的白色雪线掠过镜头，匹配切入浅色桌面，手套放下产品，特写表面纹理。",
+      "products": [
+        "保温水壶",
+        "手套",
+        "户外服饰"
+      ]
+    },
+    {
+      "visual": "浪花揭幕",
+      "words": "surfing|surfer|surf|ocean|beach|swimming|wave pool|strand|surfen|冲浪|泳池|サーフィン|ビーチ",
+      "idea": "用浪花遮挡完成切换，接白色背景下的产品旋转特写。让海浪声延续到下一个镜头。",
+      "products": [
+        "沙滩包",
+        "墨镜",
+        "户外水壶"
+      ]
+    },
+    {
+      "visual": "背包视角",
+      "words": "outdoor|outdoors|hike|hiking|camp|camping|trail|backpack|trekking|hiker|wandern|bergsteigen|登山|徒步|露营|户外|ハイキング|キャンプ|アウトドア",
+      "idea": "把镜头放在背包内。拉链打开，逆光中取出产品，下一镜从同角度切到山顶的使用场景。",
+      "products": [
+        "户外水壶",
+        "背包",
+        "露营灯"
+      ]
+    },
+    {
+      "visual": "运动卡点",
+      "words": "running|marathon|fitness|workout|yoga|cycling|gym|jogging|laufen|训练|跑步|健身|ランニング|バスケ|フィットネス|サッカー|マラソン|トレーニングキャンプ|春季キャンプ",
+      "idea": "用脚步声切三组运动细节，停步时手伸入侧袋取出产品，留两秒展示握持方式。",
+      "products": [
+        "运动水壶",
+        "运动耳机",
+        "运动鞋"
+      ]
+    },
+    {
+      "visual": "一镜开箱",
+      "words": "unboxing|unbox|unboxed|auspacken|开箱|開封",
+      "idea": "俯拍拆开包装。盒盖掠过画面后切到产品陈列，最后展示包装内实际包含的配件。",
+      "products": [
+        "礼盒",
+        "消费电子",
+        "家居用品"
+      ]
+    },
+    {
+      "visual": "晨间特写",
+      "words": "coffee|espresso|latte|tea|water bottle|bottles|thermos|bottle|tumbler|hydration|kaffee|trinkflasche|thermoflasche|sportflasche|水壶|保温杯|咖啡|コーヒー|水筒|ボトル",
+      "idea": "用晨光照亮水流，收录拧盖与放杯的声音。镜头从杯口移到标识，再跟随产品装入通勤包。",
+      "products": [
+        "咖啡器具",
+        "保温杯",
+        "通勤包"
+      ]
+    },
+    {
+      "visual": "节拍换色",
+      "words": "color change|colour change|beat sync|farbwechsel|换色|卡点|色替え",
+      "idea": "用自有或已授权的节拍，将同角度拍摄的不同配色逐拍替换，最后展示可选颜色。",
+      "products": [
+        "耳机",
+        "音箱",
+        "多色配件"
+      ]
+    }
+  ],
+  "sensitive": "fatal|killed|kills|killing|war|injury|injuries|injured|victim|death|dead|dies|died|murder|massacre|suicide|disaster|attack|crash|crashes|tragedy|shooting|fire|assault|arrest|arrested|emergency|accident|abuse|bomb|fight|warning|recall|lawsuit|goes wrong|gone wrong|deaths|dangerous|grief|missing|police|officer|obituary|victims|investigation|fined|struck|violations|storm|storms|fires|hurricane|earthquake|flood|alert|unfall|tote|todesfall|krieg|死亡|事故|火灾|遇难|地震|灾难|战争|袭击|自殺|戦争|犠牲"
+}

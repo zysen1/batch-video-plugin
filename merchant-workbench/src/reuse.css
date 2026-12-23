@@ -1,0 +1,69 @@
+.mk-work .mk-writebar .btn.reuse-start {
+  background: var(--tint);
+  border-color: transparent;
+  color: var(--accent);
+}
+.mk-work .mk-writebar .btn.reuse-start:hover {
+  border-color: var(--accent);
+}
+.mk-work .reuse {
+  border-radius: 11px;
+  background: var(--tint);
+  margin: 0 0 10px;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+.mk-work .reuse-row,
+.mk-work .reuse-row button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mk-work .reuse-row {
+  flex-wrap: wrap;
+  gap: 3px 11px;
+}
+.mk-work .reuse-label,
+.mk-work .reuse-toggle {
+  min-height: 28px;
+  color: var(--accent);
+  font-weight: 550;
+}
+.mk-work .reuse-row svg {
+  width: 15px;
+  height: 15px;
+}
+.mk-work .reuse-label[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+.mk-work .reuse-detach {
+  margin-left: auto;
+  min-height: 28px;
+  color: var(--muted);
+}
+.mk-work .reuse-detach:hover,
+.mk-work .reuse-toggle:hover {
+  color: var(--ink);
+}
+.mk-work .reuse-preview {
+  padding: 8px 0;
+}
+.mk-work .reuse-preview p {
+  padding: 10px;
+  margin-top: 5px;
+  max-height: 196px;
+  overflow: auto;
+  background: var(--panel);
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.65;
+}
+.mk-work .reuse-preview .reuse-row {
+  margin-top: 8px;
+}
+.mk-work .reuse-preview .btn {
+  min-height: 30px;
+  padding: 5px 12px;
+}

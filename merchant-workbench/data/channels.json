@@ -1,0 +1,166 @@
+{
+  "checkedAt": "2026-12-23",
+  "channels": [
+    {
+      "id": "tiktok",
+      "name": "TikTok",
+      "signup": "https://business.tiktok.com/",
+      "console": "https://business.tiktok.com/",
+      "docs": "https://ads.tiktok.com/help/article/manage-tiktok-accounts-business-center",
+      "policy": "https://www.tiktok.com/legal/page/us/terms-of-service/en",
+      "api": "https://developers.tiktok.com/docs/en/content-sharing-guidelines",
+      "steps": [
+        "由品牌管理员进入 Business Center，核对主体和市场资格。",
+        "新建组织账号，或让已有账号所有者确认关联。",
+        "按职责分配广告投放或账号管理权限，核对可见资产。"
+      ],
+      "tips": [
+        "同一卖点准备两版开场，只更换前两秒镜头。",
+        "复核音乐商用许可和商业内容披露，比较完播率和商品点击。"
+      ],
+      "risk": "美国站条款要求取得平台许可后才能转让账号或交给他人使用。",
+      "rules": [
+        "仅做投放时优先授权 Deliver ads。",
+        "内部团队上传工具不适合申请 Direct Post 公开直发。"
+      ]
+    },
+    {
+      "id": "x",
+      "name": "X",
+      "signup": "https://x.com/signup",
+      "console": "https://x.com/home",
+      "docs": "https://help.x.com/en/managing-your-account/how-to-use-the-delegate-feature",
+      "policy": "https://help.x.com/en/rules-and-policies/authenticity",
+      "api": "https://docs.x.com/x-api/posts/create-post",
+      "steps": [
+        "使用品牌可控的邮箱或手机号开通并完成验证。",
+        "填写品牌简介、网址和客服入口，启用双重验证。",
+        "从安全与账号访问进入 X Delegate，邀请运营者担任贡献者。"
+      ],
+      "tips": [
+        "一条帖文回答一个真实问题，配演示动图和带来源参数的链接。",
+        "记录有效追问与到站点击，避免重复群发和无关热门标签。"
+      ],
+      "risk": "X 禁止买卖、租借或有偿转让账号访问权，也禁止借第三方完成此类交易。",
+      "rules": [
+        "交接运营应使用 X Delegate，管理员保留回收权限。",
+        "热点词须与帖文相关，避免批量私信。"
+      ]
+    },
+    {
+      "id": "reddit",
+      "name": "Reddit",
+      "signup": "https://www.reddit.com/register/",
+      "console": "https://www.reddit.com/reddit-pro",
+      "docs": "https://support.reddithelp.com/hc/en-us/articles/24368958859668-Sign-up-for-Reddit-Pro",
+      "policy": "https://redditinc.com/policies/user-agreement",
+      "api": "https://support.reddithelp.com/hc/en-us/articles/42728983564564-Responsible-Builder-Policy",
+      "steps": [
+        "验证品牌邮箱，确保账号资料适合公开浏览。",
+        "符合资格时在 Reddit Pro 填写企业名称、网址和行业。",
+        "公开品牌身份，逐个确认目标社区的推广与链接规则。"
+      ],
+      "tips": [
+        "从产品使用问题入手，明确说明品牌关系和实测条件。",
+        "按社区记录用户疑问，审核自荐规则后再决定是否附链接。"
+      ],
+      "risk": "未经 Reddit 事先书面批准，不得许可他人使用、出售或转让账号。",
+      "rules": [
+        "商业采集 Reddit 数据须先取得书面许可。",
+        "不得冒充消费者或为匿名用户建立个人画像。"
+      ]
+    },
+    {
+      "id": "facebook",
+      "name": "Facebook",
+      "signup": "https://www.facebook.com/pages/create/",
+      "console": "https://business.facebook.com/",
+      "docs": "https://en-gb.facebook.com/business/learn/lessons/facebook-creator-page-roles",
+      "policy": "https://www.facebook.com/terms.php",
+      "api": "https://developers.facebook.com/docs/pages-api/posts/",
+      "steps": [
+        "由品牌负责人登录，创建或确认企业公共主页。",
+        "在 Meta Business Suite 核对主页、站点及广告资产归属。",
+        "按内容、消息或广告任务分别授权，验证可操作范围。"
+      ],
+      "tips": [
+        "用 Reels 展示一次实际使用，置顶评论补充配送和退换信息。",
+        "分别记录主页消息、有效询盘和到站购买，避免重复计数。"
+      ],
+      "risk": "拥有完整控制权的人可删除主页或移除其他成员，交接前应核验控制权。",
+      "rules": [
+        "代运营使用主页任务权限，不交接个人登录凭据。",
+        "条款页可能要求登录，请以目标市场当前条款为准。"
+      ]
+    },
+    {
+      "id": "shopify",
+      "name": "Shopify",
+      "signup": "https://www.shopify.com/zh",
+      "console": "https://admin.shopify.com/",
+      "docs": "https://help.shopify.com/zh-CN/manual/your-account/users/security/collaborator-accounts",
+      "policy": "https://help.shopify.com/zh-CN/manual/your-account/manage-orgs-and-stores/change-transfer-ownership",
+      "api": "https://shopify.dev/docs/api/admin-graphql/latest/mutations/productCreate",
+      "steps": [
+        "由企业店主开店，确认域名、结算主体和销售市场。",
+        "审核合作者权限，按任务授予商品或主题编辑权限。",
+        "建立商品草稿，核对币种、库存和运费，完成测试结账。"
+      ],
+      "tips": [
+        "落地页首屏复用广告中的产品和卖点，展示当地配送承诺。",
+        "按活动链接查看访问、加购和成交，发布前保留旧版页面。"
+      ],
+      "risk": "商店所有权可按官方流程变更，合作者权限无法直接承接所有权。",
+      "rules": [
+        "交接时逐项核对域名、账单、收款和应用授权。",
+        "区分商品创建与销售渠道发布，先预览后上线。"
+      ]
+    },
+    {
+      "id": "amazon",
+      "name": "Amazon",
+      "signup": "https://gs.amazon.cn/",
+      "console": "https://sellercentral.amazon.com/",
+      "docs": "https://sell.amazon.com/sell/registration-guide",
+      "policy": "https://sellercentral.amazon.com/help/hub/reference/external/G200506000?locale=articles",
+      "api": "https://developer-docs.amazon.com/sp-api/docs/preview-errors-before-creating-a-listing",
+      "steps": [
+        "从全球开店选择站点，备齐主体、身份、收款和税务资料。",
+        "通过身份审核后，分别为员工和服务商授权。",
+        "核对类目、商品标识、库存和履约方式，预览详情页。"
+      ],
+      "tips": [
+        "准备白底商品主图和场景副图，逐条核对卖点证据。",
+        "按站点和 ASIN 跟踪会话、订单与退货原因，复查缺货风险。"
+      ],
+      "risk": "美国站卖家账号通常不可转让。企业所有权变更时，新所有者需另行开户。",
+      "rules": [
+        "企业主体不变时，通过用户权限交接运营。",
+        "美国站后台为默认入口，其他市场应切换到对应站点。"
+      ]
+    }
+  ],
+  "vendors": [
+    {
+      "name": "HStora",
+      "url": "https://hstora.com/zh",
+      "status": "待核验",
+      "summary": "展示社媒和邮箱账号交易、卖家评分及买家保护。",
+      "caution": "站内保障无法证明账号可转让。须核对目标平台规则、权属和争议时限。"
+    },
+    {
+      "name": "HubAPI Store",
+      "url": "https://www.hubapi.store/",
+      "status": "待核验",
+      "summary": "托管在 Google Sites 的社媒及邮箱账号商品目录。",
+      "caution": "公开目录未能证明授权关系。需核实经营主体、实际收款方及退款条件。"
+    },
+    {
+      "name": "kk.29acc.com",
+      "url": "https://kk.29acc.com/",
+      "status": "访问受限",
+      "summary": "本次访问返回 HTTP 403，无法核实在售内容。",
+      "caution": "待复核经营主体、服务范围和售后凭证，暂不建议付款。"
+    }
+  ]
+}

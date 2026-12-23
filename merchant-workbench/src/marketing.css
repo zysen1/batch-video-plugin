@@ -1,0 +1,821 @@
+/* Campaign, product, and tasks share the host's theme and its visible viewport. */
+.mk-hero {
+  grid-template-columns: minmax(0, 1.64fr) minmax(302px, 1fr);
+  gap: 18px;
+  align-items: stretch;
+}
+.mk-hero .hero {
+  aspect-ratio: auto;
+  min-height: 232px;
+  width: 100%;
+}
+.mk-hero .heroIn {
+  padding-left: clamp(18px, 2.6vw, 32px);
+}
+.mk-hero .cover {
+  object-position: 65% 52%;
+}
+.mk-week,
+.mk-work aside,
+.mk-work main,
+.mk-service {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--panel);
+  padding: 22px;
+}
+.mk-week.compact {
+  padding: 16px 21px 13px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.mk-weekhead,
+.mk-planlink,
+.mk-goal,
+.mk-week footer,
+.mk-week footer button,
+.mk-todo,
+.mk-go,
+.mk-summary,
+.mk-toolbar,
+.mk-toolbar nav,
+.mk-search,
+.mk-task,
+.mk-writebar,
+.mk-choices,
+.mk-item,
+.mk-subactions,
+.mk-subactions button,
+.mk-extra,
+.mk-next button,
+.mk-outputs,
+.mk-outputs span,
+.mk-chan {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mk-weekhead,
+.mk-week footer,
+.mk-summary {
+  justify-content: space-between;
+}
+.mk-planlink {
+  font-weight: 620;
+  font-size: 16px;
+}
+.mk-planlink:disabled {
+  opacity: 1;
+  color: inherit;
+}
+.mk-planlink svg {
+  color: var(--accent);
+  width: 19px;
+  height: 19px;
+}
+.mk-goal {
+  position: relative;
+  font-size: 12px;
+  font-weight: 500;
+  gap: 5px;
+  padding: 5px 9px 5px 11px;
+  border-radius: 8px;
+  background: var(--tint);
+  color: var(--accent);
+}
+.mk-goal select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+.mk-goal:focus-within {
+  outline: 2px solid var(--accent);
+}
+.mk-goal svg,
+.mk-week footer svg,
+.mk-task > svg,
+.mk-go > svg {
+  width: 14px;
+  height: 14px;
+}
+.mk-track {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  margin: 14px 0 7px;
+}
+.mk-track i {
+  height: 4px;
+  border-radius: 4px;
+  background: var(--line);
+}
+.mk-track .on {
+  background: var(--accent);
+}
+.mk-todo {
+  gap: 10px;
+}
+.mk-check {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border: 1.4px solid color-mix(in srgb, var(--muted) 48%, transparent);
+  border-radius: 6px;
+  display: grid;
+  place-content: center;
+}
+.mk-check:hover {
+  border-color: var(--accent);
+  background: var(--tint);
+}
+.mk-check svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.6;
+}
+.mk-todo.checked .mk-go b {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.mk-todo.checked .mk-check {
+  color: var(--panel);
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.mk-go {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  gap: 12px;
+  min-height: 38px;
+}
+.mk-go > span:not(.mk-day) {
+  flex: 1;
+  min-width: 0;
+}
+.mk-go b {
+  display: block;
+  font-weight: 500;
+}
+.mk-go > svg,
+.mk-task > svg {
+  color: var(--muted);
+  opacity: 0.64;
+  margin-left: auto;
+}
+.mk-go:hover > svg,
+.mk-task:hover > svg {
+  color: var(--accent);
+  opacity: 1;
+  transform: translateX(2px);
+}
+.mk-week footer {
+  border-top: 1px solid var(--line);
+  margin-top: 5px;
+  padding-top: 10px;
+}
+.mk-week footer button,
+.mk-next button {
+  color: var(--accent);
+  font-weight: 500;
+  font-size: 13px;
+  gap: 5px;
+}
+.mk-summary {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.mk-summary span,
+.mk-day {
+  white-space: nowrap;
+}
+.whole .mk-go {
+  padding: 13px 0;
+}
+.whole .mk-go b {
+  font-weight: 600;
+}
+.whole .mk-go small {
+  display: block;
+  margin-top: 3px;
+}
+.whole .mk-todo + .mk-todo {
+  border-top: 1px solid var(--line);
+}
+.whole .mk-day,
+.whole em {
+  color: var(--muted);
+  font-size: 12px;
+  font-style: normal;
+}
+.whole em {
+  color: var(--accent);
+}
+.mk-toolbar {
+  gap: 18px;
+  margin: 24px 0 14px;
+}
+.mk-toolbar nav {
+  gap: 3px;
+}
+.mk-toolbar nav button,
+.mk-choices button {
+  padding: 5px 12px;
+  border-radius: 8px;
+  font-weight: 500;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--muted);
+}
+.mk-toolbar nav button:hover,
+.mk-choices button:hover,
+.mk-subactions button:hover {
+  background: var(--soft);
+  color: var(--accent);
+}
+.mk-toolbar [aria-pressed='true'],
+.mk-choices button[aria-pressed='true'] {
+  background: var(--tint);
+  color: var(--accent);
+}
+.mk-search {
+  margin-left: auto;
+  width: 192px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0 10px;
+  gap: 6px;
+  min-height: 34px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.mk-search:focus-within {
+  border-color: var(--accent);
+}
+.mk-search input:not([type='checkbox']),
+.mk-search input:not([type='checkbox']):focus {
+  border: none;
+  background: none;
+  box-shadow: none;
+  padding: 0;
+  font-size: 13px;
+  color: var(--ink);
+}
+.mk-search button {
+  display: flex;
+}
+.mk-empty {
+  background: var(--soft);
+  padding: 20px;
+  border-radius: 14px;
+  font-size: 13px;
+}
+.mk-empty button {
+  display: inline-flex;
+}
+.mk-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 11px 14px;
+}
+.mk-task {
+  padding: 15px;
+  gap: 12px;
+  min-width: 0;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  transition:
+    border-color 0.15s,
+    transform 0.15s,
+    box-shadow 0.15s;
+}
+.mk-task:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
+  box-shadow: 0 5px 12px #214f490b;
+}
+.mk-task .qicon {
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  border-radius: 13px;
+}
+.mk-task .qicon svg {
+  width: 21px;
+  height: 21px;
+}
+.mk-task span:nth-child(2) {
+  min-width: 0;
+}
+.mk-task b {
+  font-size: 15px;
+}
+.mk-task small {
+  display: block;
+  line-height: 1.4;
+  margin-top: 2px;
+}
+.mk-tools .quick {
+  grid-template-columns: repeat(6, 1fr);
+  padding: 4px 0;
+  margin-top: 16px;
+  border: none;
+  overflow: visible;
+}
+.mk-tools .quick button {
+  flex-direction: row;
+  gap: 7px;
+  min-height: 42px;
+  font-size: 13px;
+}
+.mk-tools .quick button + button {
+  position: relative;
+}
+.mk-tools .quick button + button:before {
+  content: '';
+  position: absolute;
+  left: 0;
+  height: 15px;
+  width: 1px;
+  background: var(--line);
+}
+.mk-tools .qicon {
+  width: 22px;
+  height: 24px;
+  background: transparent;
+  color: var(--accent);
+}
+.mk-tools .qicon svg {
+  width: 18px;
+  height: 18px;
+}
+.mk-tools + .sec {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 20px;
+}
+.mk-work {
+  display: grid;
+  grid-template-columns: minmax(206px, 0.42fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.mk-item {
+  gap: 12px;
+}
+.mk-item div {
+  min-width: 0;
+}
+.mk-item img {
+  width: 66px;
+  height: 74px;
+  background: var(--soft);
+  object-fit: contain;
+  border-radius: 10px;
+}
+.mk-item b {
+  display: block;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.mk-work aside {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.mk-work aside p,
+.mk-work ul {
+  color: var(--muted);
+  margin: 14px 0;
+}
+.mk-work ul {
+  padding-left: 16px;
+  line-height: 1.8;
+}
+.mk-work aside > .btn {
+  width: 100%;
+  margin: 3px auto;
+}
+.mk-next {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  margin-top: 16px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.mk-next button {
+  margin-top: 4px;
+}
+.mk-choices {
+  gap: 4px;
+  margin-bottom: 13px;
+  flex-wrap: wrap;
+}
+.mk-choices small {
+  margin-left: auto;
+}
+.mk-work main > textarea {
+  font:
+    400 16px/1.62 -apple-system,
+    BlinkMacSystemFont,
+    'PingFang SC',
+    sans-serif;
+  padding: 14px 16px;
+  min-height: 148px;
+  height: clamp(174px, 29vh, 282px);
+  background: var(--soft);
+  border-color: transparent;
+}
+.mk-work main > textarea:focus {
+  background: var(--panel);
+}
+.mk-note {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 10px 0 15px;
+  overflow-wrap: anywhere;
+}
+.mk-writebar,
+.mk-extra,
+.mk-outputs {
+  flex-wrap: wrap;
+}
+.mk-writebar .btn {
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.mk-writebar .primary {
+  margin-left: auto;
+}
+.mk-extra {
+  margin-top: 17px;
+  border-top: 1px solid var(--line);
+  padding-top: 17px;
+  font-size: 13px;
+}
+.mk-extra input:not([type='checkbox']) {
+  flex: 1;
+  min-width: 170px;
+}
+.mk-chan {
+  white-space: nowrap;
+}
+.mk-extra select {
+  padding: 9px 10px;
+}
+.mk-subactions {
+  margin-top: 12px;
+  font-size: 12px;
+  gap: 16px;
+  color: var(--accent);
+}
+.mk-subactions button {
+  gap: 5px;
+}
+.mk-subactions svg {
+  width: 14px;
+}
+.mk-paste textarea {
+  margin: 12px 0;
+}
+.mk-outputs {
+  margin: 18px 0;
+  gap: 16px;
+  font-size: 13px;
+}
+.mk-outputs span {
+  gap: 4px;
+}
+.mk-outputs svg {
+  color: var(--accent);
+}
+.mk-service .mk-writebar {
+  margin-top: 19px;
+}
+@media (min-width: 1001px) {
+  .mk-hero .hero {
+    min-height: clamp(235px, 22vw, 265px);
+  }
+}
+@media (max-width: 1000px) {
+  .mk-hero {
+    gap: 14px;
+    grid-template-columns: minmax(0, 1.65fr) minmax(284px, 1fr);
+  }
+  .mk-cards {
+    gap: 10px;
+  }
+  .mk-task {
+    padding: 13px 11px;
+    gap: 10px;
+  }
+  .mk-task b {
+    font-size: 14px;
+  }
+  .mk-task .qicon {
+    height: 37px;
+    width: 37px;
+    border-radius: 11px;
+  }
+  .mk-task small {
+    font-size: 11.5px;
+  }
+  .mk-week.compact {
+    padding: 14px 16px 12px;
+  }
+  .mk-go {
+    min-height: 37px;
+  }
+  .mk-go b {
+    font-size: 13px;
+  }
+  .mk-work {
+    gap: 12px;
+  }
+  .mk-work aside,
+  .mk-work main {
+    padding: 16px;
+  }
+}
+@media (max-width: 790px) {
+  .mk-hero .hero {
+    aspect-ratio: 2.8;
+    min-height: 190px;
+  }
+  .mk-hero .compact {
+    margin-top: 14px;
+  }
+  .mk-week.compact {
+    padding: 13px 16px 9px;
+  }
+  .mk-week.compact .mk-go {
+    min-height: 34px;
+  }
+  .mk-week.compact .mk-track {
+    margin-top: 9px;
+  }
+  .mk-week.compact footer {
+    padding-top: 6px;
+  }
+  .mk-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mk-toolbar {
+    gap: 8px;
+    margin: 20px 0 10px;
+  }
+  .mk-toolbar nav button {
+    padding: 5px 9px;
+  }
+  .mk-search {
+    width: 154px;
+  }
+  .mk-work {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .mk-work aside {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+  }
+  .mk-work aside p,
+  .mk-work aside ul,
+  .mk-work aside .mk-next {
+    display: none;
+  }
+  .mk-item img {
+    width: 40px;
+    height: 44px;
+  }
+  .mk-item {
+    min-width: 0;
+    gap: 8px;
+  }
+  .mk-work aside > .btn {
+    width: auto;
+    flex-shrink: 0;
+    font-size: 12px;
+    padding: 7px 10px;
+    margin: 0;
+  }
+  .mk-tools .quick {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    margin-top: 10px;
+  }
+  .mk-tools .quick button:nth-child(4):before {
+    display: none;
+  }
+}
+@media (max-width: 645px) {
+  .mk-toolbar {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 10px;
+  }
+  .mk-toolbar nav {
+    grid-row: 2;
+    grid-column: 1/-1;
+    justify-content: space-between;
+  }
+  .mk-search {
+    width: min(185px, 100%);
+  }
+  .mk-toolbar nav button {
+    padding: 5px 11px;
+  }
+  .mk-task > svg {
+    display: none;
+  }
+  .whole em,
+  .whole .mk-day {
+    display: none;
+  }
+  .mk-work main,
+  .mk-service,
+  .mk-week.whole,
+  .mk-work aside {
+    padding: 13px;
+  }
+  .mk-writebar {
+    gap: 6px;
+  }
+  .mk-writebar .btn {
+    padding: 7px 9px;
+    font-size: 12px;
+  }
+  .mk-choices button {
+    padding: 5px 8px;
+  }
+  .mk-choices small {
+    font-size: 11px;
+  }
+  .mk-back {
+    white-space: nowrap;
+  }
+  .mk-work main > textarea {
+    font-size: 14px;
+  }
+  .mk-hero .hero {
+    min-height: 185px;
+    aspect-ratio: auto;
+  }
+  .mk-hero .heroIn {
+    padding-left: 18px;
+  }
+  .mk-hero .heroActions .btn {
+    padding: 7px 10px;
+  }
+}
+@media (max-width: 532px) {
+  .mk-task {
+    align-items: flex-start;
+    gap: 7px;
+    flex-direction: column;
+    position: relative;
+    padding: 11px 12px;
+  }
+  .mk-task .qicon {
+    width: 32px;
+    height: 32px;
+  }
+  .mk-task .qicon svg {
+    width: 17px;
+  }
+  .mk-task > svg {
+    display: block;
+    position: absolute;
+    right: 10px;
+    top: 20px;
+  }
+  .mk-work .mk-writebar .btn {
+    flex: 1;
+  }
+  .mk-work .mk-writebar .primary {
+    min-width: 100%;
+  }
+  .mk-choices small {
+    width: 100%;
+    margin: 3px 0 0;
+  }
+  .mk-hero .heroActions {
+    gap: 6px;
+  }
+  .mk-service .mk-writebar .btn {
+    font-size: 12px;
+    padding: 7px;
+  }
+  .subhead:has(.mk-back) {
+    flex-wrap: wrap;
+  }
+  .mk-week.whole .actions {
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-size: 16px;
+    gap: 6px;
+  }
+}
+@media (max-width: 432px) {
+  .brand .mark {
+    display: none;
+  }
+  .mk-hero .heroActions .btn {
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+  .headerTools {
+    gap: 7px;
+  }
+  .mk-tools .quick button {
+    gap: 5px;
+  }
+}
+@media (max-width: 375px) {
+  .headerTools .help {
+    display: none;
+  }
+  .mk-week.compact {
+    padding: 12px;
+  }
+  .mk-weekhead {
+    gap: 4px;
+  }
+  .mk-service .mk-writebar .btn {
+    flex: 1;
+  }
+  .mk-hero .heroActions .btn svg {
+    display: none;
+  }
+}
+@media (max-width: 346px) {
+  .brand {
+    font-size: 14px;
+  }
+  .headerTools .quickSave {
+    display: none;
+  }
+  .mk-planlink {
+    font-size: 14px;
+  }
+}
+.host .mk-toolbar {
+  margin: 17px 0 12px;
+}
+.host .mk-hero .hero {
+  min-height: 213px;
+}
+.host .mk-week.compact {
+  padding-top: 13px;
+  padding-bottom: 11px;
+}
+.host .mk-work main {
+  padding: 16px;
+}
+.host .mk-work main > textarea {
+  height: clamp(135px, 25vh, 225px);
+  min-height: 124px;
+}
+@media (max-width: 790px) {
+  .host .mk-hero .hero {
+    min-height: 178px;
+  }
+  .host .mk-work main {
+    padding: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mk-task:hover {
+    transform: none;
+  }
+}
+.mk-need {
+  color: var(--accent);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: var(--tint);
+  padding: 9px 12px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.mk-need span {
+  margin-right: auto;
+}
+.mk-need button {
+  white-space: nowrap;
+  font-weight: 520;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

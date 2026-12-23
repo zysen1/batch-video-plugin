@@ -1,0 +1,355 @@
+.merchant-studio {
+  container-type: inline-size;
+  color: var(--ink);
+  font-size: 13px;
+  min-width: 0;
+}
+.merchant-studio * {
+  box-sizing: border-box;
+}
+.merchant-studio button:not(.btn) {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  border: none;
+  background: transparent;
+  padding: 0;
+  line-height: 1.35;
+}
+.merchant-studio button:disabled {
+  opacity: 0.52;
+  cursor: wait;
+}
+.merchant-studio button:not(.btn):hover {
+  color: var(--accent);
+}
+.merchant-studio .ts-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 15px;
+  align-items: stretch;
+}
+.merchant-studio .ts-tabs button {
+  font-weight: 500;
+  font-size: 13px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  white-space: nowrap;
+}
+.merchant-studio .ts-tabs [aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--soft);
+  border-color: color-mix(in srgb, var(--accent) 46%, transparent);
+}
+.ts-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 306px;
+  gap: 16px;
+  align-items: stretch;
+}
+.ts-stage,
+.ts-options {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  min-width: 0;
+}
+.ts-stage {
+  display: flex;
+  flex-direction: column;
+  min-height: 396px;
+  background: radial-gradient(ellipse at 52% 45%, #fff 4%, #f5f9f8 50%, #e9f0f0 105%);
+  color: #607876;
+}
+.ts-caption,
+.ts-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 17px;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.ts-caption span,
+.ts-toolbar span,
+.ts-more > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.merchant-studio .ts-caption button {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: #ffffffdc;
+  border: 1px solid #dfeae7;
+}
+.ts-scene {
+  display: grid;
+  place-items: center;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  isolation: isolate;
+}
+.ts-scene canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+  touch-action: none;
+  outline-offset: -2px;
+}
+.ts-scene canvas:active {
+  cursor: grabbing;
+}
+.ts-scene::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  left: 50%;
+  bottom: 2%;
+  width: 38%;
+  height: 6%;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(31, 73, 80, 0.16), transparent 66%);
+  filter: blur(4px);
+}
+.ts-scene [role='status'] {
+  z-index: 1;
+  background: #f7faf9;
+  padding: 14px;
+  border-radius: 10px;
+}
+.ts-toolbar > div {
+  display: inline-flex;
+  padding: 3px;
+  background: #ffffffd8;
+  border: 1px solid #dfe9e5;
+  border-radius: 10px;
+}
+.merchant-studio .ts-toolbar button {
+  padding: 6px 9px;
+  border-radius: 7px;
+  white-space: nowrap;
+}
+.merchant-studio .ts-toolbar [aria-pressed='true'] {
+  background: #e8f4f1;
+  color: #067967;
+  font-weight: 600;
+}
+.ts-options {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  background: var(--panel);
+  padding: 19px;
+}
+.ts-options header,
+.ts-color > div:first-child,
+.ts-swatches,
+.ts-more {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.ts-options header strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.merchant-studio .ts-options header button,
+.merchant-studio .ts-foot button,
+.merchant-studio .ts-more button {
+  font-size: 12px;
+  color: var(--accent);
+}
+.ts-options label,
+.ts-color {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.ts-fields {
+  display: flex;
+  gap: 10px;
+}
+.ts-fields label {
+  flex: 1;
+  min-width: 0;
+}
+.ts-fields span,
+.ts-color code,
+.ts-foot,
+.ts-more {
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 12px;
+}
+.ts-options input:not([type='color'], [type='checkbox']) {
+  display: block;
+  margin-top: 6px;
+  width: 100%;
+  min-width: 0;
+  line-height: 20px;
+  font-size: 13px;
+  padding: 7px 9px;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: none;
+  font-family: inherit;
+}
+.ts-options input:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent);
+  outline-offset: 1px;
+}
+.ts-swatches {
+  gap: 6px;
+  margin-top: 10px;
+}
+.merchant-studio .ts-swatches button,
+.ts-swatches label {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid #152f3817;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  overflow: hidden;
+}
+.merchant-studio .ts-swatches button[aria-pressed='true'] {
+  outline: 1.65px solid var(--accent);
+  outline-offset: 2px;
+}
+.merchant-studio .ts-swatches label input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.ts-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+.ts-toggle input {
+  margin: 0;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+}
+.ts-export {
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.ts-export .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12px;
+  padding-inline: 6px;
+  min-height: 35px;
+}
+.ts-export .btn:first-child {
+  grid-column: 1/-1;
+  font-size: 13px;
+  min-height: 39px;
+}
+.ts-foot {
+  line-height: 1.8;
+  font-size: 12px;
+}
+.ts-more {
+  margin-top: 13px;
+  padding: 4px 2px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.merchant-studio .ts-more button {
+  font-weight: 500;
+}
+@container (max-width:717px) {
+  .ts-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .ts-stage {
+    min-height: clamp(335px, 90cqw, 436px);
+  }
+  .ts-options {
+    padding: 16px;
+  }
+  .ts-swatches {
+    justify-content: flex-start;
+    gap: clamp(7px, 2.9cqw, 17px);
+  }
+  .ts-export {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .ts-export .btn:first-child {
+    grid-column: auto;
+  }
+}
+@container (max-width:450px) {
+  .merchant-studio .ts-tabs button {
+    flex: 1;
+    padding: 9px 5px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .ts-caption,
+  .ts-toolbar {
+    padding: 10px 12px;
+    font-size: 11px;
+  }
+  .merchant-studio .ts-toolbar button {
+    padding: 6px 7px;
+  }
+  .ts-export {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ts-export .btn:first-child {
+    grid-column: 1/-1;
+  }
+  .ts-swatches {
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .ts-options {
+    gap: 14px;
+    padding: 14px;
+  }
+}
+@container (max-width:310px) {
+  .ts-toolbar > span,
+  .ts-tabs svg {
+    display: none;
+  }
+  .ts-toolbar {
+    justify-content: center;
+  }
+}

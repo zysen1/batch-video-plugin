@@ -1,0 +1,18 @@
+{
+  "credentials": [
+    {
+      "id": "projectToken",
+      "label": "个人项目保存凭据",
+      "description": "填入企业管理员单独发给你的项目凭据，只填令牌本身。此凭据可以读写你的整个项目，请勿与他人共用。",
+      "required": true,
+      "secret": true
+    }
+  ],
+  "injections": [
+    {
+      "target": "header",
+      "name": "Authorization",
+      "value": "Bearer ${projectToken}"
+    }
+  ]
+}

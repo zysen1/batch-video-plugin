@@ -1,0 +1,200 @@
+.ad-coach {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  --ad-price: #13877b;
+  --ad-cost: #87aaa8;
+  --ad-profit: #dfa256;
+  --ad-warning: #a24422;
+}
+:root[data-theme='dark'] .ad-coach {
+  --ad-price: #4bd8c4;
+  --ad-cost: #789594;
+  --ad-warning: #ffb696;
+}
+.ad-coach .ad-plan,
+.ad-coach .ad-review {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 17px;
+}
+.ad-coach .ad-plan {
+  display: grid;
+  grid-template-columns: 1fr 1.05fr;
+  overflow: hidden;
+}
+.ad-coach .ad-entry,
+.ad-coach .ad-result,
+.ad-coach .ad-review {
+  padding: clamp(15px, 2.45cqi, 24px);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ad-coach .ad-result {
+  background: var(--tint);
+  justify-content: space-between;
+}
+.ad-coach .ad-row,
+.ad-coach .ad-ops,
+.ad-coach .ad-review-head,
+.ad-coach .ad-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px 12px;
+}
+.ad-coach .ad-row,
+.ad-coach .ad-review-head {
+  justify-content: space-between;
+}
+.ad-coach .ad-review-title {
+  flex: 1 1 320px;
+  display: flex;
+  gap: 10px;
+}
+.ad-coach .ad-review-title svg {
+  color: var(--accent);
+  width: 23px;
+  height: 23px;
+}
+.ad-coach .ad-review-title p {
+  margin-top: 4px;
+}
+.ad-coach em {
+  color: var(--accent);
+  font-weight: 500;
+  font-style: normal;
+}
+.ad-coach p,
+.ad-coach .ad-legend {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.65;
+}
+.ad-coach .ad-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.ad-coach .ad-fields label {
+  display: grid;
+  font-size: 13px;
+  gap: 5px;
+  align-content: start;
+}
+.ad-coach .ad-fields input {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.ad-coach .ad-fields small,
+.ad-coach .ad-totals b.ad-alert {
+  color: var(--ad-warning);
+}
+.ad-coach .ad-fields input[aria-invalid='true'] {
+  border-color: var(--ad-warning);
+}
+.ad-coach .ad-totals {
+  align-items: start;
+  font-size: 13px;
+}
+.ad-coach .ad-totals b {
+  display: block;
+  line-height: 1.3;
+  margin-top: 4px;
+  font-size: clamp(21px, 3.3cqi, 32px);
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+.ad-coach .ad-totals > :first-child b {
+  color: var(--accent);
+}
+.ad-coach .ad-strip {
+  margin: 13px 0 6px;
+  background: var(--panel);
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 6px;
+}
+.ad-coach .ad-strip i,
+.ad-coach .ad-legend span::before {
+  background: var(--ad-cost);
+}
+.ad-coach .ad-legend span::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 5px;
+  vertical-align: 1px;
+}
+.ad-coach .ad-strip i:nth-child(2),
+.ad-coach .ad-legend span:nth-child(2)::before {
+  background: var(--ad-price);
+}
+.ad-coach .ad-strip i:nth-child(3),
+.ad-coach .ad-legend span:nth-child(3)::before {
+  background: var(--ad-profit);
+}
+.ad-coach .ad-legend {
+  gap: 2px 13px;
+  color: var(--ink);
+}
+.ad-coach .ad-note {
+  margin-top: 14px;
+  font-size: 14px;
+  color: var(--ink);
+}
+.ad-coach .ad-shot {
+  display: grid;
+  place-items: center;
+  background: var(--soft);
+  position: relative;
+  border-radius: 10px;
+}
+.ad-coach .ad-shot img {
+  max-width: 100%;
+  min-width: 0;
+  max-height: 260px;
+  object-fit: contain;
+}
+.ad-coach .ad-shot .ico {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+@container (max-width: 660px) {
+  .ad-coach .ad-plan {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ad-coach .ad-entry,
+  .ad-coach .ad-result,
+  .ad-coach .ad-review {
+    gap: 10px;
+  }
+  .ad-coach .ad-ops {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .ad-coach .ad-result .btn {
+    flex-grow: 1;
+  }
+  .ad-coach .ad-fields,
+  .ad-coach .ad-ops {
+    gap: 8px;
+  }
+}
+@container (max-width: 350px) {
+  .ad-coach .ad-fields input {
+    font-size: 13px;
+    padding-inline: 8px;
+  }
+}

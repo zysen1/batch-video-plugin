@@ -1,0 +1,463 @@
+.measure {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  scroll-margin-block: 76px;
+}
+.measure *,
+.measure *::before,
+.measure *::after {
+  box-sizing: border-box;
+}
+.measure h3,
+.measure p {
+  margin: 0;
+}
+.measure h3 {
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.5;
+  letter-spacing: -0.015em;
+}
+.measure small,
+.measure .ms-sku {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.65;
+}
+.measure .ms-sku {
+  font-weight: 550;
+  letter-spacing: 0.035em;
+}
+.measure .ms-demo {
+  font-size: 13px;
+  color: var(--accent);
+}
+.measure .ms-card {
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  min-width: 0;
+}
+.measure .ms-between,
+.measure .ms-tools,
+.measure .ms-link {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+.measure .ms-between {
+  justify-content: space-between;
+}
+.measure .ms-between > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.measure .ms-between > small {
+  flex: 1 1 240px;
+}
+.measure .ms-end {
+  justify-content: flex-end;
+}
+.measure .ms-toolbar > .ms-tools {
+  margin-left: auto;
+}
+.measure .btn,
+.measure .ms-icon,
+.measure .ms-action,
+.measure .ms-group button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.measure .ms-icon,
+.measure .ms-action,
+.measure .ms-group button {
+  padding: 0;
+  font-family: inherit;
+  border: 0;
+  color: var(--muted);
+  background: transparent;
+  border-radius: 7px;
+  font-size: 13px;
+  min-height: 30px;
+}
+.measure .ms-icon {
+  width: 30px;
+}
+.measure .ms-action {
+  color: var(--accent);
+  font-weight: 550;
+}
+.measure .ms-action:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.measure .ms-icon:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+.measure .btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.measure .ms-file {
+  position: relative;
+  overflow: hidden;
+}
+.measure .ms-file input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.measure .ms-file:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.measure .ms-editor,
+.measure .ms-editor form,
+.measure .ms-report,
+.measure .ms-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+.measure .ms-editor label:not(.btn) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 500;
+}
+.measure .ms-fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.measure .ms-wide {
+  grid-column: span 2;
+}
+.measure input,
+.measure select {
+  max-width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  font-size: 13px;
+  color: var(--ink);
+}
+.measure .ms-editor input,
+.measure .ms-editor select {
+  width: 100%;
+}
+.measure .ms-between > select {
+  width: auto;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.measure .ms-link {
+  background: var(--soft);
+  border-radius: 12px;
+  padding: 7px 8px 7px 12px;
+  flex-wrap: nowrap;
+}
+.measure .ms-link input {
+  flex: auto;
+  background: transparent;
+  border: 0;
+  padding: 0 3px;
+  color: var(--accent);
+  text-overflow: ellipsis;
+}
+.measure .ms-error {
+  color: #b23c2f;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.measure .ms-preview {
+  padding: 14px;
+  gap: 7px;
+  background: var(--soft);
+  border-radius: 10px;
+}
+.measure .ms-check {
+  gap: 18px;
+}
+.measure .ms-check h3 {
+  font-size: 18px;
+  margin-bottom: 4px;
+}
+.measure .ms-check-main,
+.measure .ms-check-more {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.measure .ms-check-main input:not([type='checkbox']) {
+  font-size: 17px;
+  padding-block: 8px;
+}
+.measure .ms-check-more {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 14px 0 8px;
+}
+.measure .ms-ratio {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  justify-content: center;
+  padding: 8px 16px;
+  background: var(--tint, var(--soft));
+  border-radius: 11px;
+}
+.measure .ms-ratio output {
+  font-size: 23px;
+  color: var(--accent);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.35;
+}
+.measure .ms-more {
+  margin: 0;
+  border-top: 1px solid var(--line);
+  padding: 15px 0 0;
+}
+.measure .ms-more summary {
+  font-size: 13px;
+  color: var(--accent);
+  cursor: pointer;
+}
+.measure .ms-check-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  border-radius: 12px;
+  padding: 16px;
+  background: var(--soft);
+}
+.measure .ms-check-result > div {
+  flex: 1 1 300px;
+}
+.measure .ms-check-result p {
+  font-size: 13px;
+  line-height: 1.65;
+  margin-top: 5px;
+}
+.measure .ms-check-result p b {
+  color: var(--accent);
+}
+.measure .ms-insight {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 22px;
+  background: color-mix(in srgb, var(--accent) 7%, var(--panel));
+  border-radius: 16px;
+}
+.measure .ms-insight > div {
+  flex: 1 1 330px;
+  min-width: 0;
+}
+.measure .ms-insight h3 {
+  color: var(--accent);
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+.measure .ms-insight p,
+.measure .ms-record p {
+  font-size: 13px;
+  line-height: 1.7;
+  margin-top: 6px;
+}
+.measure .ms-stats {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 0 0 19px;
+  border-bottom: 1px solid var(--line);
+}
+.measure .ms-stats b {
+  display: block;
+  font-size: clamp(20px, 3.5cqw, 27px);
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  margin-top: 5px;
+  line-height: 1.25;
+}
+.measure .ms-group {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--soft);
+  border-radius: 10px;
+}
+.measure .ms-group button {
+  padding: 0 13px;
+  font-size: 13px;
+}
+.measure .ms-group button[aria-pressed='true'] {
+  background: var(--panel);
+  box-shadow: 0 1px 4px #16282413;
+  color: var(--ink);
+  font-weight: 600;
+}
+.measure .ms-ranks {
+  display: grid;
+  gap: 15px;
+  max-height: 380px;
+  overflow: auto;
+  padding-block: 3px;
+}
+.measure .ms-rank {
+  display: grid;
+  grid-template-columns: minmax(155px, 30%) minmax(0, 1fr) minmax(80px, auto);
+  align-items: center;
+  gap: 14px;
+}
+.measure .ms-rank strong,
+.measure .ms-record strong {
+  font-weight: 600;
+  font-size: 14px;
+}
+.measure .ms-rank b {
+  text-align: right;
+  font-weight: 600;
+  min-width: 0;
+}
+.measure .ms-rank small {
+  display: block;
+  margin-top: 2px;
+}
+.measure .ms-scale {
+  background: var(--soft);
+  height: 10px;
+  overflow: hidden;
+  border-radius: 4px;
+}
+.measure .ms-scale span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  opacity: 0.58;
+}
+.measure .ms-rank:first-child .ms-scale span {
+  opacity: 1;
+}
+.measure .ms-scale span.ms-negative {
+  background: #b23c2f;
+  opacity: 0.85;
+}
+.measure .ms-records summary {
+  font-weight: 550;
+  cursor: pointer;
+  font-size: 14px;
+}
+.measure .ms-record {
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+  padding-top: 14px;
+}
+.measure .ms-record p {
+  font-size: 12px;
+}
+@container (max-width:800px) {
+  .measure .ms-check-more {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (max-width:690px) {
+  .measure .ms-fields,
+  .measure .ms-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .measure .ms-toolbar > .ms-tools {
+    flex: auto;
+    gap: 8px;
+  }
+  .measure .ms-card,
+  .measure .ms-insight {
+    padding: 16px;
+  }
+  .measure .ms-rank {
+    grid-template-columns: minmax(115px, 38%) minmax(0, 1fr) minmax(58px, auto);
+  }
+}
+@container (max-width:480px) {
+  .measure .ms-rank {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 7px 10px;
+  }
+  .measure .ms-scale {
+    grid-row: 2;
+    grid-column: 1/-1;
+    height: 6px;
+  }
+  .measure .ms-toolbar > .ms-tools .btn {
+    padding-inline: 9px;
+    font-size: 12px;
+  }
+  .measure .ms-toolbar > .ms-tools {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .measure .ms-link .btn {
+    padding-inline: 10px;
+  }
+  .measure .ms-group button {
+    padding-inline: 9px;
+  }
+  .measure .ms-fields {
+    gap: 10px;
+  }
+  .measure .ms-insight h3 {
+    font-size: 16px;
+  }
+  .measure .ms-stats b {
+    font-size: 20px;
+  }
+  .measure .ms-card,
+  .measure .ms-insight {
+    padding: 14px;
+  }
+  .measure .ms-check-main,
+  .measure .ms-check-more {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .measure .ms-ratio {
+    grid-column: 1/-1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+  }
+  .measure .ms-check {
+    gap: 14px;
+  }
+  .measure .ms-check h3 {
+    font-size: 16px;
+  }
+}

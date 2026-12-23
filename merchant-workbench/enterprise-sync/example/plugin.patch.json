@@ -1,0 +1,14 @@
+{
+  "extensions": {
+    "com.doubao": {
+      "mcpServers": {
+        "projects": {
+          "displayName": { "zh": "企业项目保存" },
+          "displayDescription": {
+            "zh": "从企业服务器读取和保存你当前的商品资料、图片、营销草稿、复盘数据及上次工作位置。"
+          }
+        }
+      }
+    }
+  }
+}

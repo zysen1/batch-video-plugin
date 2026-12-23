@@ -1,0 +1,352 @@
+.op-root {
+  --op-paper: #faf9f5;
+  --op-note: #976013;
+  --op-ink: #174943;
+  --op-secondary: #626e6b;
+  container-type: inline-size;
+}
+[data-theme='dark'] .op-root {
+  --op-paper: #222b2a;
+  --op-note: #fed491;
+  --op-secondary: var(--muted);
+}
+.op-between,
+.op-actions,
+.op-controls,
+.op-options,
+.op-options label,
+.op-link,
+.op-fields,
+.op-checks label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.op-between,
+.op-options,
+.op-actions {
+  flex-wrap: wrap;
+}
+.op-between {
+  justify-content: space-between;
+}
+.op-head {
+  margin-bottom: 14px;
+}
+.op-head .op-actions {
+  gap: 18px;
+}
+.op-head .textBtn {
+  min-height: 30px;
+}
+.op-controls {
+  font-variant-numeric: tabular-nums;
+  gap: 5px;
+}
+.op-controls small,
+.op-controls .textBtn {
+  margin-left: 8px;
+}
+.op-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+  background: var(--op-paper);
+  border-radius: 16px;
+  padding: 6px;
+  margin-bottom: 18px;
+}
+.op-days button {
+  min-width: 0;
+  border-radius: 12px;
+  padding: 12px 4px;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  line-height: 1.45;
+}
+.op-days button > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--op-secondary);
+}
+.op-days svg {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+  stroke-width: 2.6;
+}
+.op-compact {
+  display: none;
+}
+.op-days button:hover {
+  background: var(--tint);
+}
+.op-days button[aria-pressed='true'] {
+  background: var(--op-ink);
+  color: white;
+}
+.op-days button[aria-pressed='true'] > span,
+.op-days button[aria-pressed='true'] svg {
+  color: #c8efea;
+}
+.op-card {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.72fr) minmax(290px, 1fr);
+  background: var(--panel);
+}
+.op-card > section,
+.op-card > aside {
+  padding: clamp(16px, 3cqw, 30px);
+  min-width: 0;
+}
+.op-options {
+  justify-content: space-between;
+}
+.op-options label {
+  font-size: 12px;
+  color: var(--op-secondary);
+  white-space: nowrap;
+  gap: 7px;
+}
+.op-options input[type='time'],
+.op-options select {
+  width: auto;
+  min-height: 34px;
+  padding: 6px 9px;
+  color: var(--ink);
+  border-radius: 9px;
+  font-size: 13px;
+}
+.op-options select {
+  color: var(--accent);
+  border-color: transparent;
+  background: var(--tint);
+  font-weight: 600;
+}
+.op-quiet,
+.op-warn,
+.op-ok {
+  font-size: 12px;
+}
+.op-quiet {
+  color: var(--op-secondary);
+}
+.op-ok {
+  color: var(--accent);
+  font-weight: 500;
+}
+.op-warn {
+  color: var(--op-note);
+}
+.op-task .op-quiet,
+.op-task .op-warn,
+.op-record p.op-warn {
+  margin: 6px 0;
+}
+.op-title {
+  margin: 17px 0 10px;
+}
+.op-checks {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--op-secondary);
+  margin-bottom: 23px;
+}
+.op-checks label {
+  cursor: pointer;
+  align-items: flex-start;
+}
+.op-checks input {
+  flex: none;
+  margin: 2px 0 0;
+  width: 16px;
+  height: 16px;
+}
+.op-checks input:checked + span {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.op-task textarea {
+  display: block;
+  margin: 8px 0 14px;
+  line-height: 1.65;
+  min-height: 112px;
+  resize: vertical;
+}
+.op-record {
+  border-left: 1px solid var(--line);
+}
+.op-record small {
+  display: block;
+  margin-top: 5px;
+}
+.op-link {
+  margin: 16px 0 10px;
+  gap: 5px;
+}
+.op-link input[type='url'],
+.op-fields input[inputmode] {
+  min-width: 0;
+  padding: 8px 10px;
+  color: var(--ink);
+  font-size: 13px;
+}
+.op-done {
+  width: 100%;
+}
+.op-data {
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+  margin-top: 23px;
+}
+.op-fields {
+  margin: 16px 0 13px;
+}
+.op-fields label {
+  font-size: 12px;
+  min-width: 0;
+  flex: 1;
+  color: var(--op-secondary);
+}
+.op-fields input {
+  display: block;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.op-advice {
+  font-size: 13px;
+  line-height: 1.65;
+  padding: 12px 14px;
+  background: var(--op-paper);
+  border-radius: 10px;
+}
+.op-advice:not(.op-warn) b {
+  color: var(--accent);
+}
+.op-advice p {
+  margin-top: 3px;
+}
+@container (max-width:720px) {
+  .op-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .op-record {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .op-days {
+    gap: 3px;
+  }
+  .op-days button {
+    font-size: 13px;
+  }
+  .op-days button > span {
+    gap: 3px;
+  }
+}
+@container (max-width:555px) {
+  .op-days {
+    gap: 2px;
+    padding: 3px;
+    border-radius: 12px;
+    margin-bottom: 12px;
+  }
+  .op-days button {
+    font-size: 12px;
+    padding: 10px 0;
+    border-radius: 10px;
+  }
+  .op-date {
+    display: none;
+  }
+  .op-days svg {
+    width: 11px;
+    height: 11px;
+  }
+  .op-head {
+    gap: 5px;
+    margin-bottom: 9px;
+  }
+  .op-head .op-actions {
+    width: 100%;
+    justify-content: space-between;
+    padding: 0 5px;
+  }
+  .op-controls {
+    flex: auto;
+  }
+  .op-controls small,
+  .op-controls .textBtn {
+    margin-left: auto;
+  }
+  .op-title h2 {
+    font-size: 16px;
+  }
+  .op-checks {
+    margin-bottom: 16px;
+  }
+}
+@container (max-width:465px) {
+  .op-days button {
+    font-size: 11px;
+    letter-spacing: -0.2px;
+  }
+  .op-days button > span {
+    font-size: 11px;
+    letter-spacing: 0;
+    gap: 2px;
+  }
+  .op-days b {
+    font-weight: 500;
+  }
+}
+@container (max-width:385px) {
+  .op-days button {
+    font-size: 11px;
+    letter-spacing: 0;
+  }
+  .op-wide {
+    display: none;
+  }
+  .op-compact {
+    display: block;
+  }
+  .op-days button > span {
+    font-size: 11px;
+  }
+  .op-card > section,
+  .op-card > aside {
+    padding: 14px;
+  }
+  .op-task .btn {
+    padding: 8px 10px;
+  }
+}
+@container (max-width:300px) {
+  .op-days b {
+    display: none;
+  }
+  .op-days button > span {
+    flex-direction: column;
+  }
+  .op-date {
+    display: inline;
+  }
+  .op-days svg {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+  .op-days button {
+    position: relative;
+  }
+  .op-head .textBtn {
+    font-size: 12px;
+  }
+}
