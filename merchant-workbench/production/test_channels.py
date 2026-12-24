@@ -98,6 +98,20 @@ class ChannelsTest(unittest.TestCase):
         _,rows=self.output(product={'name':'Long '+('ABC '*45)})
         self.assertLessEqual(len(rows[2]['标题或封面短句']),100)
 
+    def test_backpack_copy_uses_only_visible_details(self):
+        p = dict(name='Transit Pack',color='Rust',category='backpack',images=[])
+        plain, _ = self.output(product=p)
+        self.assertNotIn('laptop storage', plain)
+        self.assertNotIn('Boarding pass', plain)
+        self.assertNotIn('front pocket', plain)
+        p['images'] = [dict(alt='Boarding pass in the front pocket'),
+                       dict(alt='A laptop and tablet in the sleeves')]
+        notes, rows = self.output(product=p)
+        self.assertIn('Boarding pass',rows[1]['简介'])
+        self.assertIn('laptop storage',rows[2]['简介'])
+        self.assertIn('Transit Pack in Rust',notes)
+        self.assertNotRegex(notes, r'20L|waterproof|fits every|airline approved')
+
     def test_symlink_cannot_replace_another_file(self):
         self.out.mkdir()
         existing=self.out/'existing.csv'

@@ -14,7 +14,8 @@ from unittest.mock import Mock, patch
 from production import catalog
 
 
-PAGE = 'https://www.example.org/products/mens-jacket?color=237'
+BASE = 'https://www.example.org/products/test-product'
+PAGE = BASE + '?color=selected'
 HOSTS = catalog.brand_hosts('www.example.org')
 
 
@@ -128,8 +129,8 @@ class CatalogTests(unittest.TestCase):
         <header><img src="/banana.jpg" alt="Product Image"></header>
         <script type="application/ld+json">{"@graph":[
           {"@type":"ProductGroup","name":"Wireless Headphones","hasVariant":[
-            {"@type":"Product","color":"Black","url":"/shop#attr=238","image":"/black.png"},
-            {"@type":"Product","color":"Forest Green","url":"/shop#attr=237","image":"/green.png"}]}]}
+            {"@type":"Product","color":"Black","url":"/shop#attr=other","image":"/black.png"},
+            {"@type":"Product","color":"Forest Green","url":"/shop#attr=selected","image":"/green.png"}]}]}
         </script>
         <div class="gallery">
           <img alt="Product Image" src="/green.png">
@@ -142,34 +143,190 @@ class CatalogTests(unittest.TestCase):
         name, color, rows = catalog.gallery(page, PAGE)
         self.assertEqual((name, color, catalog.category(name)), ('Wireless Headphones', 'Forest Green', 'headphones'))
         self.assertEqual(rows, [('/green.png', 'Product Image'), ('/earpad.png', 'side detail')])
-        self.assertEqual(catalog.gallery(page, PAGE.replace('237', '238'))[2], [('/black.png', '')])
+        self.assertEqual(catalog.gallery(page, PAGE.replace('selected', 'other'))[2], [('/black.png', '')])
         self.assertEqual(catalog.role('https://example.org/img.jpg', rows[1][1]), 'detail')
 
-    def test_exact_style_and_color_only_for_public_brand_gallery(self):
-        original = 'https://www.patagonia.com/product/mens-better-sweater-fleece-jacket/25528.html?dwvar_25528_color=STH'
-        name, color, rows = catalog.patagonia_gallery(original)
-        self.assertEqual(catalog.category(name), 'garment')
-        self.assertEqual(color, 'Stonewash')
-        self.assertTrue(all('/25528_STH' in url and url.startswith('https://dis.patagonia.com/') for url, _ in rows))
-        self.assertEqual([catalog.role(*row) for row in rows], ['product', 'model', 'model', 'model'])
-        for url in [original.replace('patagonia.com', 'example.org'), original.split('?')[0],
-                    original.replace('25528_color', '12345_color'), original.replace('STH', '../BLK')]:
-            with self.assertRaises(ValueError):
-                catalog.patagonia_gallery(url)
+    def test_json_ld_product_identity_alt_and_detail_isolation(self):
+        html = '''
+        <h1>Test 20L</h1>
+        <script type="application/ld+json">{"@graph":[
+          {"@type":"Product","url":"/products/unrelated","name":"Other","image":"/other.jpg"},
+          {"@type":["Thing","Product"],"url":"/products/test","name":"Test Backpack 20L",
+            "image":[{"@type":"ImageObject","contentUrl":"/full/a.png"},
+              {"url":"/full/b.png","caption":"Person wearing Test 20L"},
+              {"url":"/full/c.png","caption":"Street scene"},
+              {"@type":"VideoObject","url":"/movie.mp4"}],"color":"Charcoal"}]}
+        </script>
+        <div class="pdp__mainImages"><img src="/small/a.png" alt="Test 20L front with logo"></div>
+        <div class="feature-card"><img src="/detail.jpg" alt="Test 20L front pocket"></div>
+        <div class="feature-card"><img src="/bad-detail.jpg" alt="Test 25L back panel"></div>
+        <div class="promotion"><img src="/bad.jpg" alt="Product image"></div>
+        <div class="gallery"><img src="/unrelated.jpg" alt="Camera"></div>
+        '''
+        name, color, rows = catalog.gallery(parse(html), 'https://www.example.org/products/test')
+        self.assertEqual((name, color), ('Test Backpack 20L', 'Charcoal'))
+        self.assertEqual([src for src, _ in rows], ['/full/a.png', '/full/b.png', '/full/c.png', '/detail.jpg'])
+        self.assertEqual([catalog.role(*r) for r in rows], ['product', 'model', 'scene', 'detail'])
+        self.assertEqual(rows[0][1], 'Test 20L front with logo')
+        with self.assertRaises(ValueError):
+            catalog.gallery(parse(html), 'https://www.example.org/collection')
+        for name in ['City Backpack 20L', 'Rucksack', 'DAYPACK', '旅行包', '深色通勤双肩包']:
+            self.assertEqual(catalog.category(name), 'backpack')
+        self.assertEqual(catalog.category('Soft fleece jacket'), 'garment')
 
-    def test_verified_roles_use_specific_fairbuds_asset_ids_not_index_or_other_products(self):
-        page = 'https://www.fairphone.com/shop/buy-fairbuds-xl-1968?color=237'
-        template = 'https://www.fairphone.com/web/image/product.image/{}/image_1920/fairbuds-xl-headphones-{}.webp'
-        for media_id, number, expected in [
-            (890, 1, 'product'), (892, 3, 'detail'), (893, 4, 'detail'),
-            (902, 7, 'scene'), (903, 8, 'model'), (904, 9, 'model'), (905, 10, 'model'),
-            (905, 9, 'product'), (907, 10, 'product'),
-        ]:
-            url = template.format(media_id, number)
-            self.assertEqual(catalog.role(url, 'Product Image', page), expected)
-            for other in [page.replace('237', '238'), page.replace('1968', '2020'), PAGE]:
-                self.assertEqual(catalog.role(url, 'Product Image', other), 'product')
-            self.assertEqual(catalog.role(url.replace('fairphone.com', 'example.org'), '', page), 'product')
+    def test_shopify_embedded_json_multiple_colors_and_variant_ids(self):
+        url = 'https://www.example.org/products/test-bag'
+        cdn = '//cdn.shopify.com/s/files/1/1111/2222/files/'
+        product = {
+            'title': 'Test Bag', 'handle': 'test-bag',
+            'options': ['Size', {'name': 'Colour'}], 'featured_image': cdn + 'red.jpg',
+            'variants': [
+                {'id': 10, 'option2': 'Red', 'featured_image': {'src': cdn + 'red.jpg'}},
+                {'id': 11, 'option2': 'Navy', 'image_id': 33},
+            ],
+            'images': [
+                {'src': cdn + 'red.jpg', 'variant_ids': [10]},
+                {'src': '/cdn/shop/files/navy.jpg?v=2', 'id': 33, 'alt': 'Front'},
+                {'src': cdn + 'navy-detail.jpg', 'variant_ids': [11], 'alt': 'Zipper detail'},
+                {'src': cdn + 'unknown.jpg'},
+            ],
+            'media': [{'media_type': 'video', 'src': '/movie.mp4', 'variant_ids': [11]}],
+        }
+        def render(p):
+            return parse('<script type="application/json">' + json.dumps({'product': p}) + '</script>')
+        page = render(product)
+        name, color, rows = catalog.gallery(page, url + '?variant=11')
+        self.assertEqual((name, color), ('Test Bag', 'Navy'))
+        self.assertEqual(rows, [('/cdn/shop/files/navy.jpg?v=2', 'Front'),
+                                (cdn + 'navy-detail.jpg', 'Zipper detail')])
+        self.assertEqual(catalog.gallery(page, url + '?color=navy')[2], rows)
+        self.assertEqual(catalog.gallery(page, url)[2], [(cdn + 'red.jpg', '')])
+        for query in ['?variant=12', '?variant=11&variant=10', '?variant=11&color=red', '?variant=']:
+            with self.subTest(query=query), self.assertRaises(ValueError):
+                catalog.gallery(page, url + query)
+        product['variants'][1].pop('image_id')
+        product['images'][2].pop('variant_ids')
+        with self.assertRaises(ValueError):
+            catalog.gallery(render(product), url + '?variant=11')
+
+    def test_shopify_cdn_is_scoped_to_one_merchant_and_rechecked_on_redirect(self):
+        first = 'https://cdn.shopify.com/s/files/1/1111/2222/products/front.jpg?v=3'
+        second = first.replace('/2222/', '/3333/')
+        for bad in [second, first.replace('/products/', '/assets/'), first.replace('/products/', '/files/../'),
+                    first.replace('front.jpg', 'movie.mp4'), first.replace('front.jpg', '%252e%252e%252fhi.jpg'),
+                    'https://cdn.shopify.com/not-a-product.jpg']:
+            with self.subTest(url=bad), patch.object(catalog, 'PublicConnection') as connect:
+                connect.return_value.getresponse.return_value = Response(status=302, Location=bad)
+                with self.assertRaises(ValueError):
+                    catalog.fetch(first, {'cdn.shopify.com'}, True)
+                self.assertEqual(connect.call_count, 1)
+        urls = [first, second, '/cdn/shop/files/side.png', first.replace('.com/', '.com.fake.org/')]
+        markup = {'@type': 'Product', 'name': 'Bag', 'image': urls}
+        html = '<script type="application/ld+json">' + json.dumps(markup) + '</script>'
+        with tempfile.TemporaryDirectory() as out, patch.object(catalog, 'fetch') as fetch:
+            fetch.side_effect = [
+                (BASE, html.encode(), 'text/html'),
+                (first, png(2), 'image/png'),
+                ('https://www.example.org/cdn/shop/files/side.png', png(4), 'image/png'),
+            ]
+            result = catalog.discover(BASE, out)
+            self.assertEqual([r['url'] for r in result['images']], [first, fetch.call_args.args[0]])
+            self.assertEqual(fetch.call_count, 3)
+            self.assertEqual(fetch.call_args_list[1].args[1], {'cdn.shopify.com'})
+
+    def test_open_graph_and_unconfirmed_selection(self):
+        markup = '''
+        <meta property="og:type" content="product">
+        <meta property="og:title" content="Office Backpack">
+        <meta property="product:color" content="Black">
+        <meta property="og:image" content="http://www.example.org/image.jpg">
+        <meta property="og:image:secure_url" content="https://www.example.org/image.jpg">
+        <meta property="og:image:alt" content="Front">
+        <meta property="og:image" content="/side.jpg"><meta property="og:image:alt" content="Side">
+        '''
+        name, color, rows = catalog.gallery(parse(markup), BASE)
+        self.assertEqual((name, color), ('Office Backpack', 'Black'))
+        self.assertEqual(rows, [('https://www.example.org/image.jpg', 'Front'), ('/side.jpg', 'Side')])
+        with self.assertRaises(ValueError):
+            catalog.gallery(parse(markup), BASE + '?color=white')
+        with self.assertRaises(ValueError):
+            catalog.gallery(parse(markup.replace('content="product"', 'content="article"')), BASE)
+        with tempfile.TemporaryDirectory() as out, patch.object(catalog, 'fetch') as fetch:
+            fetch.return_value = (BASE, markup.encode(), 'text/html')
+            with self.assertRaises(ValueError):
+                catalog.discover(BASE + '?variant=3', out)
+            self.assertEqual(fetch.call_count, 1)
+
+    def test_unconfirmed_gallery_and_separate_variant_records(self):
+        html = '<h1>Bag</h1><div class="gallery"><img src="/a.jpg"></div>'
+        with self.assertRaises(ValueError):
+            catalog.gallery(parse(html), BASE + '?variant=2')
+        products = [
+            {'@type': 'Product', 'name': 'Bag', 'color': c, 'url': BASE + '?variant=' + i,
+             'image': '/photo?id=' + i}
+            for i, c in [('1', 'Grey'), ('2', 'Blue')]
+        ]
+        html += '<script type="application/ld+json">' + json.dumps(products) + '</script>'
+        name, color, rows = catalog.gallery(parse(html), BASE + '?variant=2')
+        self.assertEqual((name, color, rows), ('Bag', 'Blue', [('/photo?id=2', '')]))
+        self.assertNotEqual(catalog.identity('/photo?id=1', BASE), catalog.identity('/photo?id=2', BASE))
+        self.assertEqual(catalog.identity('/a.png?width=160', BASE), catalog.identity('/a.png', BASE))
+        with self.assertRaises(ValueError):
+            catalog.gallery(parse(html), BASE)
+
+    def test_direct_brand_review_images_are_an_independent_input(self):
+        a = 'https://images.example.org/pack.png'
+        b = 'https://www.example.org/pack-detail.png'
+        with tempfile.TemporaryDirectory() as out, patch.object(catalog, 'fetch') as fetch:
+            fetch.side_effect = [(a, png(1), 'image/png'), (b, png(2), 'image/png')]
+            result = catalog.discover(BASE, out, images=[a, b], name='Daypack', color='Black')
+            self.assertEqual(result['url'], BASE)
+            self.assertEqual((result['name'], result['color']), ('Daypack', 'Black'))
+            self.assertEqual([i['role'] for i in result['images']], ['product', 'detail'])
+            self.assertFalse(result['commercial_authorization'])
+            self.assertEqual([c.args[0] for c in fetch.call_args_list], [a, b])
+            self.assertTrue(all(c.args[2] for c in fetch.call_args_list))
+        with tempfile.TemporaryDirectory() as out, patch.object(catalog, 'fetch') as fetch:
+            fetch.return_value = (a, png(), 'image/png')
+            result = catalog.discover(a, out)
+            self.assertEqual(result['name'], '待核对商品图')
+            self.assertEqual(result['images'][0]['url'], a)
+            self.assertEqual(fetch.call_count, 1)
+        for bad in ['https://other.example.com/other.jpg', 'https://www.example.org/video.mp4',
+                    'https://www.example.org/image.png?token=secret', 'http://www.example.org/pack.jpg']:
+            with self.subTest(bad=bad), tempfile.TemporaryDirectory() as out, patch.object(catalog, 'fetch') as fetch:
+                with self.assertRaises(ValueError):
+                    catalog.discover(BASE, out, images=[a, bad])
+                fetch.assert_not_called()
+
+    def test_maintenance_and_blocked_pages_do_not_trigger_alternate_requests(self):
+        for effect in [catalog.RequestError(403), catalog.RequestError(429),
+                       (BASE, b'<h1>Maintenance</h1>', 'text/html')]:
+            with tempfile.TemporaryDirectory() as out, patch.object(catalog, 'fetch') as fetch:
+                if isinstance(effect, Exception):
+                    fetch.side_effect = effect
+                else:
+                    fetch.return_value = effect
+                with self.assertRaises(ValueError):
+                    catalog.discover(BASE, out)
+                self.assertEqual(fetch.call_count, 1)
+                self.assertFalse((Path(out) / 'product.json').exists())
+
+    def test_retry_only_one_interrupted_get_within_time_budget(self):
+        image = 'https://www.example.org/pack.png'
+        with tempfile.TemporaryDirectory() as out, patch.object(catalog, 'fetch') as fetch, patch('time.sleep'):
+            fetch.side_effect = [TimeoutError(), (image, png(), 'image/png')]
+            result = catalog.discover(image, out)
+            self.assertEqual(result['images'][0]['url'], image)
+            self.assertEqual(fetch.call_count, 2)
+            self.assertEqual(fetch.call_args_list[0], fetch.call_args_list[1])
+        for error, age, attempts in [(ConnectionResetError(), 0, 2), (TimeoutError(), 120, 1),
+                                     (catalog.RequestError(429), 0, 1), (catalog.RequestError(403), 0, 1),
+                                     (ValueError('invalid'), 0, 1)]:
+            with self.subTest(error=error), patch.object(catalog, 'fetch', side_effect=error) as fetch, patch('time.sleep'):
+                with self.assertRaises(type(error)):
+                    catalog.read_public(image, HOSTS, time.monotonic() - age, True)
+                self.assertEqual(fetch.call_count, attempts)
 
     def test_files_local_only_no_third_party_media_and_duplicates(self):
         sources = ['/a.webp', '/copy.png', '/tiny.png', '/video.mp4', '/sound.mp3',
@@ -182,7 +339,7 @@ class CatalogTests(unittest.TestCase):
             return url, png(size=64 if 'tiny' in url else 320), 'image/png'
         with tempfile.TemporaryDirectory() as root, patch.object(catalog, 'fetch', side_effect=mock) as get:
             out = Path(root)
-            manifest = catalog.discover(PAGE, out)
+            manifest = catalog.discover(BASE, out)
             self.assertEqual(get.call_count, 4)
             self.assertEqual(json.loads((out/'product.json').read_text()), manifest)
             self.assertFalse(manifest['commercial_authorization'])
@@ -200,7 +357,7 @@ class CatalogTests(unittest.TestCase):
             return (url, png(int(url.rsplit('/', 1)[1][:-4])), 'image/png') if image else (
                 url, source.encode(), 'text/html')
         with tempfile.TemporaryDirectory() as dest, patch.object(catalog, 'fetch', side_effect=mock):
-            report = catalog.discover(PAGE, dest)
+            report = catalog.discover(BASE, dest)
             self.assertEqual(len(report['images']), catalog.MAX_IMAGES)
         with tempfile.TemporaryDirectory() as dest, patch.object(catalog, 'fetch', return_value=(PAGE, b'<h1>Access denied</h1>', 'text/html')):
             with self.assertRaises(ValueError):

@@ -51,8 +51,9 @@ def safe_files(root):
 def update_shared():
     for source, skill, dest in [
         ('blender/merchant.py','product-studio','scripts'),
-        *((f'blender/{kind}.py','product-studio','scripts') for kind in ('garment','headphones')),
-        *((f'production/{task}.py','product-studio','scripts') for task in ('catalog','signals','channels','link_campaign','reels')),
+        *((f'blender/{kind}.py','product-studio','scripts') for kind in ('garment','headphones','shape')),
+        *((f'production/{task}.py','product-studio','scripts') for task in ('catalog','signals','channels','link_campaign','reels','runtime','review')),
+        *((f'production/{item}','product-studio','scripts') for item in ('start.sh','start.ps1','components.json')),
         ('public/burst.mp3','shot-lab','scripts'),
         ('production/cut.py','shot-lab','scripts'),
         ('production/source.py','shot-lab','scripts'),
@@ -105,7 +106,7 @@ def frontend(folder):
 # Doubao caches same-name skills across workbenches. Version the installed
 # studio identifier while keeping the source folder stable for maintainers.
 STUDIO = 'spotdesk-product-studio'
-STUDIO_INSTALL = STUDIO + '-432'
+STUDIO_INSTALL = STUDIO + '-441'
 
 def studio_names(data):
     return data.replace(STUDIO.encode(), STUDIO_INSTALL.encode())

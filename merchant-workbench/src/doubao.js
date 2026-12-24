@@ -14,7 +14,7 @@ function report(changes = {}) {
 
 async function start() {
   const app = new App(
-    { name: 'spotdesk-marketing', version: '4.3.2' },
+    { name: 'spotdesk-marketing', version: '4.4.1' },
     { availableDisplayModes: ['fullscreen'] },
     { autoResize: false },
   )

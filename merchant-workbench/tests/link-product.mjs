@@ -110,7 +110,7 @@ try {
         '--url',
         '--out',
         'link_campaign.py',
-        'spotdesk-product-studio-432',
+        'spotdesk-product-studio-441',
         'trends.json',
         'Blender',
         '.glb',
@@ -121,6 +121,15 @@ try {
       }
       assert.doesNotMatch(text, /VELA|VE-01|600 mL|TEST_ONLY|FAKE|MOCK/)
       assert.equal(await button('发送给豆包', dialog).count(), 0)
+      const toggle = dialog.getByRole('checkbox', { name: '仅用实拍图快速剪辑' })
+      await toggle.check()
+      const quick = await dialog.getByLabel('豆包任务').inputValue()
+      assert.match(quick, /--photos-only/)
+      assert.doesNotMatch(quick, /【完整制作】/)
+      await click('复制任务', dialog)
+      assert.equal(await page.evaluate(() => window.clip), quick)
+      await toggle.uncheck()
+      assert.equal(await dialog.getByLabel('豆包任务').inputValue(), text)
       await click('复制任务', dialog)
       assert.equal(await page.evaluate(() => window.clip), text)
       await click('关闭', dialog)

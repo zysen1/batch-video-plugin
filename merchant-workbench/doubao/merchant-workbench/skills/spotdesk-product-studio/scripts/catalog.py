@@ -24,6 +24,8 @@ MIMES = {'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp'}
 SECRET = re.compile(r'(?:token|auth|passw|secret|cookie|session|signature|credential|api.?key|'
                     r'(?:^|[_-])(?:sig|key|jwt|access|password|code)(?:$|[_-]))', re.I)
 NOT_IMAGE = re.compile(r'\.(?:mp[34]|m4[av]|mov|ogg|aac|wav|flac|webm|avi|gif|svg|m3u8|pdf)(?:/|$)', re.I)
+DIRECT_IMAGE = re.compile(r'\.(?:jpe?g|webp|png)$', re.I)
+SHOPIFY = 'cdn.shopify.com'
 
 
 def check_url(url, hosts=None):
@@ -48,8 +50,24 @@ def check_url(url, hosts=None):
 
 def brand_hosts(host):
     base = host.removeprefix('www.')
+    if host == SHOPIFY:
+        return {SHOPIFY}
     return {host, base, 'www.' + base, *[prefix + '.' + base for prefix in
-                                        ('images', 'img', 'cdn', 'media', 'static', 'dis')]}
+                                        ('images', 'img', 'cdn', 'media', 'static')]}
+
+
+def image_store(p):
+    """The shared Shopify CDN only serves as a source for one merchant's static gallery."""
+    path = unquote(p.path)
+    if (EXCLUDE.search(path) or NOT_IMAGE.search(path)
+            or re.search(r'(?:^|/)\.{1,2}(?:/|$)|%(?:2e|2f|5c)', path, re.I)):
+        raise ValueError('跳过非商品图片。')
+    if p.hostname == SHOPIFY:
+        match = re.fullmatch(r'(/s/files/(?:[0-9]+/){2,6})(?:products|files)/[^/]+', path)
+        if not match or not DIRECT_IMAGE.search(path):
+            raise ValueError('仅支持 Shopify 公开商品图片。')
+        return match[1]
+    return ''
 
 
 def public_ip(ip):
@@ -105,9 +123,10 @@ def fetch(url, hosts, image=False, limit=PAGE_LIMIT):
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     tls.load_default_certs()
     deadline = time.monotonic() + 32
+    store = image_store(check_url(url, hosts)) if image else ''
     for _ in range(4):
         p = check_url(url, hosts)
-        if NOT_IMAGE.search(unquote(p.path)) or (image and EXCLUDE.search(unquote(p.path))):
+        if NOT_IMAGE.search(unquote(p.path)) or (image and image_store(p) != store):
             raise ValueError('跳过非商品图片。')
         path = quote(p.path or '/', safe="/!$&'()*+,;=:@-._~%")
         query = quote(p.query, safe="/?:@!$&'()*+,;=-._~%")
@@ -133,6 +152,17 @@ def fetch(url, hosts, image=False, limit=PAGE_LIMIT):
         finally:
             connection.close()
     raise ValueError('跳转次数超过限制。')
+
+
+def read_public(url, hosts, start, image=False, limit=PAGE_LIMIT):
+    """Retry one interrupted GET. An HTTP response, refusal or validation error is final."""
+    try:
+        return fetch(url, hosts, image, limit)
+    except (TimeoutError, ConnectionResetError, http.client.IncompleteRead):
+        if time.monotonic() - start >= 115:
+            raise
+        time.sleep(0.5)
+        return fetch(url, hosts, image, limit)
 
 
 def dimensions(data, mime):
@@ -167,44 +197,72 @@ def clean(text):
     return ' '.join(text.split())[:220] if isinstance(text, str) else ''
 
 
-def image_urls(value):
-    for obj in value if isinstance(value, list) else [value]:
-        if isinstance(obj, dict):
-            obj = obj.get('contentUrl') or obj.get('url')
-        if isinstance(obj, str) and obj:
-            yield obj
+def many(value):
+    return value if isinstance(value, list) else ([] if value is None else [value])
+
+
+def records(value):
+    return [obj for obj in many(value) if isinstance(obj, dict)]
+
+
+def media_rows(value):
+    """Read image records, never the poster frame of a video or 3D object."""
+    for obj in many(value):
+        if isinstance(obj, str):
+            obj = {'src': obj}
+        if (not isinstance(obj, dict) or obj.get('media_type', 'image') != 'image'
+                or obj.get('@type') in ('VideoObject', 'AudioObject', '3DModel')):
+            continue
+        src = obj.get('contentUrl') or obj.get('src') or obj.get('url')
+        if isinstance(src, str) and src.strip():
+            yield src.strip(), clean(obj.get('alt') or obj.get('caption') or obj.get('name'))
 
 
 EXCLUDE = re.compile(r'logo|recommend|related|cross.sell|upsell|also.like|recently|suggest|thumbnail|'
                      r'product.card|review|newsletter|footer|favicon|payment|swatch|banner|sprite|icon|'
                      r'placeholder|tracking|avatar|badge|1x1\.|猜你喜欢|推荐|相似商品', re.I)
-GALLERY = re.compile(r'gallery|product[_. -]?(?:image|media|photo|slider)|pdp.image|product__media', re.I)
+GALLERY = re.compile(r'gallery|product[_. -]*(?:image|media|photo|slider)|pdp[_. -]*(?:main)?image', re.I)
+FEATURE = re.compile(r'(?:product|pdp)[_. -]*(?:feature|detail)|feature[_. -]*(?:card|image)', re.I)
 VOID = set('img source br hr meta link input area base col embed param track wbr'.split())
 
 
 class ProductPage(HTMLParser):
     def __init__(self):
         super().__init__()
-        self.stack, self.items, self.images = [], [], []
+        self.stack, self.items, self.images, self.features = [], [], [], []
+        self.products, self.og = [], []
         self.meta, self.heading, self.schema = {}, '', None
 
     def handle_starttag(self, tag, attrs):
         a = {k: v or '' for k, v in attrs}
         label = ' '.join([tag, a.get('class', ''), a.get('id', '')])[:350]
         if tag == 'meta':
-            self.meta.setdefault(a.get('property', a.get('name', '')).lower(), a.get('content', ''))
-        if tag == 'script' and 'application/ld+json' in a.get('type', '').lower():
+            key, value = a.get('property', a.get('name', '')).lower(), a.get('content', '')
+            self.meta.setdefault(key, value)
+            if value and key in ('og:image', 'og:image:url') and len(self.og) < 50:
+                self.og.append((value, ''))
+            elif key == 'og:image:secure_url' and value.startswith('https://'):
+                if self.og:
+                    self.og[-1] = (value, self.og[-1][1])
+                else:
+                    self.og.append((value, ''))
+            elif key == 'og:image:alt' and self.og:
+                self.og[-1] = (self.og[-1][0], clean(value))
+        if tag == 'script' and a.get('type', '').split(';')[0].strip().lower() in (
+                'application/ld+json', 'application/json'):
             self.schema = ''
-        if tag == 'img' and len(self.images) < 100:
+        if tag == 'img' and len(self.images) + len(self.features) < 150:
             context = ' '.join(v for _, v in self.stack[-12:]) + ' ' + label
             alt = clean(a.get('alt'))
-            if (EXCLUDE.search(context + ' ' + alt)
-                    or re.search(r'\b(?:nav|header|aside|footer)\b', context, re.I)):
+            if (EXCLUDE.search(context) or EXCLUDE.search(re.sub(r'\blogo\b', '', alt, flags=re.I))
+                    or re.fullmatch(r'(?:\S+\s+){0,2}logo', alt, re.I)
+                    or re.search(r'\b(?:nav|header|aside|footer|promotion|accessories)\b', context, re.I)):
                 return
-            if GALLERY.search(context + ' ' + alt) or a.get('itemprop') == 'image':
+            details = FEATURE.search(context)
+            if details or GALLERY.search(context + ' ' + alt) or a.get('itemprop') == 'image':
                 src = a.get('data-zoom-image') or a.get('data-src') or a.get('data-lazy-src') or a.get('src')
                 if src:
-                    self.images.append((src, alt))
+                    (self.features if details else self.images).append((src, alt))
         if tag not in VOID:
             if len(self.stack) > 256:
                 raise ValueError('商品页嵌套过深。')
@@ -214,12 +272,15 @@ class ProductPage(HTMLParser):
         if tag == 'script' and self.schema is not None:
             try:
                 payload = json.loads(self.schema)
-                for obj in payload if isinstance(payload, list) else [payload]:
-                    if isinstance(obj, dict):
-                        graph = obj.get('@graph', [obj])
-                        if isinstance(graph, list):
-                            self.items.extend(o for o in graph if isinstance(o, dict)
-                                              and o.get('@type') in ('Product', 'ProductGroup'))
+                for obj in records(payload):
+                    for item in [obj] + records(obj.get('@graph')) + records(obj.get('mainEntity')):
+                        kinds = many(item.get('@type'))
+                        if 'Product' in kinds or 'ProductGroup' in kinds:
+                            self.items.append(item)
+                    for item in [obj] + records(obj.get('product')):
+                        if (clean(item.get('title')) and isinstance(item.get('variants'), list)
+                                and (item.get('images') or item.get('media') or item.get('featured_image'))):
+                            self.products.append(item)
             except (ValueError, RecursionError):
                 pass
             self.schema = None
@@ -236,6 +297,8 @@ class ProductPage(HTMLParser):
 
 
 def category(name):
+    if re.search(r'\b(?:back\s?packs?|daypacks?|rucksacks?|bags?)\b|背包|书包|双肩包|旅行包|通勤包|包袋|^包$|リュック|バックパック', name, re.I):
+        return 'backpack'
     if re.search(r'headphones?|headsets?|earbuds?|earphones?|耳机|ヘッドホン|kopfhörer', name, re.I):
         return 'headphones'
     if re.search(r'\b(?:jacket|coat|fleece|sweater|hoodie|dress|shirt|jeans|pants|pullover|blazer)\b|外套|夹克|衬衫|上衣|连衣裙', name, re.I):
@@ -243,106 +306,236 @@ def category(name):
     return 'other'
 
 
+def selected_product(entries, url, heading):
+    """Prefer the canonical product; never choose the first card in a collection."""
+    current = urlsplit(url)
+    path = unquote(current.path).rstrip('/')
+    matched = []
+    wanted = selectors(url)
+    for item in entries:
+        title = clean(item.get('name') or item.get('title'))
+        dest = clean(item.get('url') or item.get('@id'))
+        handle = clean(item.get('handle'))
+        if handle and path.rsplit('/', 1)[-1] != handle:
+            continue
+        same = False
+        if dest and not dest.startswith('#'):
+            link = urlsplit(urljoin(url, dest))
+            resource = unquote(link.path).rstrip('/')
+            same = (link.hostname in brand_hosts(current.hostname)
+                    and (resource == path or (resource.startswith('/products/') and path.endswith(resource))))
+            if not same:
+                continue
+        score = 2 * bool(same or handle) + int(bool(title) and title.casefold() == heading.casefold())
+        if wanted and matches_variant(item, item, wanted):
+            score += 4
+        matched.append((score, item))
+    if not matched:
+        return {}
+    score = max(n for n, _ in matched)
+    hits = [item for n, item in matched if n == score]
+    if len(hits) == 1 and (score or len(entries) == 1):
+        return hits[0]
+    return {}
+
+
+def selectors(url):
+    parts = urlsplit(url)
+    values = {}
+    # Product metadata may use fragments internally. Never send a fragment on the wire.
+    for raw in (parts.query, parts.fragment):
+        for key, options in parse_qs(raw, keep_blank_values=True, max_num_fields=50).items():
+            key = key.casefold()
+            if key in ('colour', 'color', 'attr') or key.endswith(('_color', '_colour')):
+                key = 'color'
+            elif key == 'variant_id':
+                key = 'variant'
+            elif key not in ('variant', 'sku'):
+                continue
+            if len(options) != 1 or not options[0].strip() or key in values:
+                raise ValueError('商品链接包含重复或不明确的款式，请重新选择。')
+            values[key] = options[0].strip().casefold()
+    return values
+
+
+def color_of(item, product):
+    color = clean(item.get('color') or item.get('colour'))
+    if color:
+        return color
+    for index, option in enumerate(many(product.get('options'))[:3]):
+        key = clean(option.get('name') if isinstance(option, dict) else option)
+        if key.casefold() in ('color', 'colour', '颜色', '色', 'farbe', 'couleur', 'カラー'):
+            choices = many(item.get('options'))
+            return clean(item.get('option' + str(index + 1)) or
+                         (choices[index] if index < len(choices) else ''))
+    return ''
+
+
+def matches_variant(item, product, wanted):
+    found = selectors(clean(item.get('url') or item.get('@id')))
+    ids = {
+        'color': color_of(item, product),
+        'variant': str(item.get('id') or ''),
+        'sku': clean(item.get('sku')),
+    }
+    return all(val in (found.get(key), ids[key].casefold()) for key, val in wanted.items())
+
+
+def identity(src, url):
+    p = urlsplit(urljoin(url, src))
+    args = parse_qs(p.query, keep_blank_values=True, max_num_fields=50)
+    # Width changes don't change a product. IDs in query strings often do.
+    for key in ('width', 'height', 'w', 'h'):
+        args.pop(key, None)
+    return p.hostname, unquote(p.path), tuple(sorted((k, tuple(v)) for k, v in args.items()))
+
+
+def variant_rows(item, product):
+    result = list(media_rows(item.get('featured_image') or item.get('image') or item.get('images')))
+    for image in records(product.get('images')) + records(product.get('media')):
+        linked = {str(i) for i in many(image.get('variant_ids'))}
+        if ((item.get('id') and str(item['id']) in linked) or
+                (item.get('image_id') and str(item['image_id']) == str(image.get('id')))):
+            result.extend(media_rows(image))
+    return result
+
+
 def gallery(page, url):
     heading = clean(page.heading)
-    product = next((o for o in page.items if clean(o.get('name')) == heading), None)
-    if product is None:
-        product = page.items[0] if len(page.items) == 1 else {}
-    name = clean(product.get('name')) or heading or clean(page.meta.get('og:title'))
-    variant = {}
-    params = parse_qs(urlsplit(url).query)
-    code = params.get('color', params.get('variant', ['']))[0]
-    variants = product.get('hasVariant', [])
-    if isinstance(variants, list) and code:
-        for obj in variants:
-            if not isinstance(obj, dict) or not isinstance(obj.get('url'), str):
-                continue
-            loc = urlsplit(obj['url'])
-            pairs = {**parse_qs(loc.query), **parse_qs(loc.fragment)}
-            if any(code in pairs.get(k, []) for k in ['attr', 'color', 'variant']):
-                variant = obj
-                break
-    chosen = list(image_urls(variant.get('image')))
-    color = clean(variant.get('color')) or clean(product.get('color')) or clean(page.meta.get('product:color'))
-    rows = page.images[:]
-    if chosen:
-        # A gallery for a different variant must not be presented as the selected color.
-        if rows and urljoin(url, rows[0][0]) != urljoin(url, chosen[0]):
-            rows = []
-        if not rows:
-            rows.append((chosen[0], ''))
-    elif product:
-        rows.extend((src, '') for src in image_urls(product.get('image')))
-    if not rows and page.meta.get('og:type', '').lower().startswith('product'):
-        rows.append((page.meta.get('og:image', ''), clean(page.meta.get('og:image:alt'))))
+    markup = selected_product(page.items, url, heading)
+    shop = selected_product(page.products, url, heading)
+    if shop and not shop.get('handle') and not shop.get('url'):
+        title = clean(shop.get('title')).casefold()
+        if (heading or markup) and title not in (heading.casefold(), clean(markup.get('name')).casefold()):
+            shop = {}
+    wanted = selectors(url)
+    product = shop or markup
+    if not product and (page.items or page.products):
+        raise ValueError('无法确认当前商品。请打开单一商品页或提供品牌原图。')
+    name = clean(product.get('name') or product.get('title')) or heading or clean(page.meta.get('og:title'))
+    color = color_of(product, product) or clean(page.meta.get('product:color'))
+    variants = records(product.get('variants') or product.get('hasVariant'))
+    if len(variants) > 250 or len(many(product.get('images'))) + len(many(product.get('media'))) > 500:
+        raise ValueError('商品选项太多，请提供所选款式的原图。')
+    selected = {}
+    groups = list(media_rows(product.get('images') or product.get('image') or product.get('media')))
+    primary = list(media_rows(product.get('featured_image')))
+    rows = primary + groups
+    if not rows and not variants:
+        if (page.meta.get('og:type', '').lower().startswith('product')
+                or page.meta.get('product:price:amount')):
+            rows = page.og
+        rows = rows or page.images
+    if wanted and variants:
+        hits = [v for v in variants if matches_variant(v, product, wanted)]
+        if len(hits) != 1:
+            raise ValueError('无法唯一确认链接选中的商品款式，请提供该款原图。')
+        selected = hits[0]
+    elif wanted and product:
+        # A lone Product with its own color or a single matching listing is also verifiable.
+        if not (matches_variant(product, product, wanted)
+                or (len(records(product.get('offers'))) == 1 and
+                    matches_variant(records(product['offers'])[0], product, wanted))):
+            raise ValueError('页面未确认所选款式，请提供对应的商品图。')
+    elif wanted and page.og:
+        if not matches_variant({'url': page.meta.get('og:url'), 'color': color}, {}, wanted):
+            raise ValueError('商品分享卡未确认所选款式，请提供对应的商品图。')
+    elif wanted:
+        raise ValueError('未能核实链接中的款式，请提供对应的商品图。')
+    elif len(variants) == 1:
+        selected = variants[0]
+    elif variants:
+        front = primary or page.og or rows
+        hits = [v for v in variants if front and
+                any(identity(src, url) == identity(front[0][0], url)
+                    for src, _ in variant_rows(v, product))]
+        if len(hits) != 1:
+            raise ValueError('多款商品缺少明确的默认主图，请选定款式后再复制链接。')
+        selected = hits[0]
+    if selected:
+        chosen = variant_rows(selected, product)
+        color = color_of(selected, product) or color
+        if len(variants) > 1:
+            # Multiple colorways: never append another variant's image or a generic carousel.
+            if not chosen:
+                raise ValueError('缺少本款图片，请提供该款品牌原图。')
+            rows = chosen
+            if not shop and page.images and identity(page.images[0][0], url) == identity(chosen[0][0], url):
+                others = {identity(src, url) for v in variants if v is not selected
+                          for src, _ in variant_rows(v, product)}
+                for src, alt in page.images:
+                    if identity(src, url) in others:
+                        break
+                    rows.append((src, alt))
+        else:
+            rows = chosen + rows
     if not name or not rows:
         raise ValueError('没有识别到公开商品图库。请直接提供商品图或可公开访问的商品详情页。')
-    return name, color, rows
-
-
-def patagonia_gallery(url):
-    """Brand's public gallery format. Never report a missing image as downloaded."""
-    p = urlsplit(url)
-    style = re.fullmatch(r'/product/([a-z0-9-]+)/(\d{5})\.html', p.path)
-    if p.hostname != 'www.patagonia.com' or not style:
-        raise ValueError('页面维护中。请稍后再试或提供原图。')
-    slug, sku = style.groups()
-    code = parse_qs(p.query).get('dwvar_' + sku + '_color', [''])[0]
-    if not re.fullmatch(r'[A-Z0-9]{2,6}', code):
-        raise ValueError('页面维护中，且链接未明确指定商品色号。')
-    # Public image root observed on the official product listing. Its revision
-    # can expire; reject unavailable URLs rather than substituting similar SKUs.
-    base = ('https://dis.patagonia.com/dw/image/v2/BDJB_PRD/on/demandware.static/-/'
-            'Sites-patagonia-master/default/dw31d0e367/images/hi-res/')
-    params = '?bgcolor=f3f4ef&q=95&sfrm=png&sh=768&sw=768'
-    files = [(base + sku + '_' + code + angle + '.jpg' + params, '')
-             for angle in ('', '_MO1', '_MO2', '_MO3')]
-    name = slug.replace('-', ' ').title().replace('Mens ', "Men's ").replace('Womens ', "Women's ")
-    return name, 'Stonewash' if code == 'STH' else code, files
-
-
-# This gallery supplies only "Product Image" as alt text. These asset IDs were
-# visually checked on the Forest Green page. Never infer a role by list index:
-# a missing download or a reordered gallery must not relabel another product.
-FAIRBUDS_ROLES = {
-    (892, 3): 'detail', (893, 4): 'detail', (902, 7): 'scene',
-    (903, 8): 'model', (904, 9): 'model', (905, 10): 'model',
-}
+    # Structured data often points to the original, while the gallery holds a
+    # resized copy with descriptive alt. Reuse its label, never its guessed URL.
+    labels = {}
+    for src, alt in page.images + groups:
+        if alt:
+            host, path, args = identity(src, url)
+            labels.setdefault((host, path.rsplit('/', 1)[-1], args), set()).add(alt)
+    words = set(re.findall(r'\w+', (heading or name).casefold()))
+    if product and len(words) >= 2 and len(variants) <= 1:
+        rows = rows + [(src, alt) for src, alt in page.features
+                       if words.issubset(re.findall(r'\w+', alt.casefold()))]
+    unique = {}
+    for src, alt in rows:
+        host, path, args = identity(src, url)
+        hints = labels.get((host, path.rsplit('/', 1)[-1], args), set())
+        label = alt or (next(iter(hints)) if len(hints) == 1 else '')
+        unique.setdefault(urljoin(url, src), (src, label))
+    return name, color, list(unique.values())
 
 
 def role(url, alt, page_url=''):
-    page = urlsplit(page_url)
-    image = urlsplit(url)
-    if (page.hostname == image.hostname == 'www.fairphone.com'
-            and page.path == '/shop/buy-fairbuds-xl-1968'
-            and parse_qs(page.query).get('color') == ['237']):
-        entry = re.fullmatch(r'/web/image/product\.image/(\d{1,6})/image_1920/'
-                             r'fairbuds-xl-headphones-(\d{1,2})\.webp', image.path)
-        if entry:
-            return FAIRBUDS_ROLES.get(tuple(map(int, entry.groups())), 'product')
     text = urlsplit(url).path + ' ' + alt
-    if re.search(r'_MO\d|worn by model|on.model|模特|上身', text, re.I):
+    if re.search(r'\b(?:people|street|commuters|lifestyle|outdoors|escalator)\b|街拍|场景', text, re.I):
+        return 'scene'
+    if re.search(r'worn by model|on.model|\bwearing\b|模特|上身', text, re.I):
         return 'model'
-    if re.search(r'detail|close.up|细节|局部', text, re.I):
+    if re.search(r'detail|close.up|\b(?:open|interior|compartment|lining|pocket|suitcase)\b|细节|局部', text, re.I):
         return 'detail'
     return 'product'
 
 
-def discover(url, out):
-    page_host = check_url(url).hostname
+def discover(url, out, *, images=None, name='', color=''):
+    origin = check_url(url)
+    page_host = origin.hostname
     hosts = brand_hosts(page_host)
     start = time.monotonic()
-    page_url, body, _ = fetch(url, {page_host, page_host.removeprefix('www.'), 'www.' + page_host.removeprefix('www.')})
-    html = body.decode('utf-8', 'replace')
-    note = '商品原页公开图库'
-    if re.search(r'system maintenance is\s+in progress', html, re.I):
-        name, color, rows = patagonia_gallery(page_url)
-        note = '原页维护。名称据链接整理，按款号与色号查询品牌公开图库，未从原页取得图片说明。'
+    direct = bool(DIRECT_IMAGE.search(origin.path))
+    store = ''
+    if images is not None or direct:
+        # Explicit review assets are an independent input, never an automatic
+        # workaround for a blocked store. Verify all sources before the first GET.
+        urls = ([url] if direct else []) + many(images)
+        if not 1 <= len(urls) <= MAX_IMAGES:
+            raise ValueError('请提供 1 至 %s 张品牌商品图。' % MAX_IMAGES)
+        for target in urls:
+            merchant = image_store(check_url(target, hosts | {SHOPIFY}))
+            if merchant and store and merchant != store:
+                raise ValueError('请勿混用多家 Shopify 商店的图片。')
+            store = store or merchant
+        page_url = url
+        name, color = clean(name) or '待核对商品图', clean(color)
+        rows = [(src, '') for src in urls]
+        note = '用户提供的公开图片直链，未从商品页核验名称、款式或授权。'
     else:
+        if name or color:
+            raise ValueError('仅在直接提供品牌原图时可填写名称或颜色。')
+        base = page_host.removeprefix('www.')
+        page_url, body, _ = read_public(url, {page_host, base, 'www.' + base}, start)
+        if selectors(url) != selectors(page_url):
+            raise ValueError('页面跳转改变了所选款式，请核对链接。')
         page = ProductPage()
-        page.feed(html)
+        page.feed(body.decode('utf-8', 'replace'))
         page.close()
         name, color, rows = gallery(page, page_url)
+        note = '商品原页公开图库'
     directory = Path(out)
     images = directory / 'images'
     if directory.is_symlink() or images.is_symlink():
@@ -356,14 +549,18 @@ def discover(url, out):
         if len(seen) >= MAX_ATTEMPTS or len(hashes) >= MAX_IMAGES or remaining < 1 or time.monotonic() - start > 150:
             break
         try:
-            if not path or EXCLUDE.search(unquote(urlsplit(path).path)) or NOT_IMAGE.search(unquote(urlsplit(path).path)):
+            if not path:
                 continue
             target = urljoin(page_url, path)
-            check_url(target, hosts)
+            merchant = image_store(check_url(target, hosts | {SHOPIFY}))
+            if merchant and store and merchant != store:
+                continue
+            store = store or merchant
             if target in seen:
                 continue
             seen.add(target)
-            final, data, mime = fetch(target, hosts, True, min(remaining, IMAGE_LIMIT))
+            final, data, mime = read_public(target, {SHOPIFY} if merchant else hosts, start,
+                                            True, min(remaining, IMAGE_LIMIT))
             remaining -= len(data)
             w, h = dimensions(data, mime)
             if min(w, h) < 280 or max(w, h) > 4 * min(w, h) or w * h > 32_000_000:
@@ -402,9 +599,12 @@ def main():
     parser = argparse.ArgumentParser(description=REVIEW)
     parser.add_argument('--url', required=True)
     parser.add_argument('--out', required=True, type=Path)
+    parser.add_argument('--image', action='append', help='直接提供同款公开品牌图片链接，可重复。此模式不抓取商品页。')
+    parser.add_argument('--name', default='', help='直图模式下由商家提供的商品名。')
+    parser.add_argument('--color', default='', help='直图模式下由商家提供的颜色。')
     args = parser.parse_args()
     try:
-        result = discover(args.url, args.out)
+        result = discover(args.url, args.out, images=args.image, name=args.name, color=args.color)
     except (OSError, ValueError, http.client.HTTPException) as exc:
         parser.exit(1, f'商品图提取未完成。{exc}\n')
     print(args.out / 'product.json', result['name'], result['color'], len(result['images']), '张。', REVIEW)

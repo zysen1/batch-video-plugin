@@ -225,7 +225,7 @@ export function Launch({
               <h1>今天想推广什么？</h1>
               <p>
                 {linkMode
-                  ? '自动找图、查热点，剪出 Shorts 和 TikTok 两版。'
+                  ? '找图、查热点、按图建模，剪出 Shorts 和 TikTok 两版。'
                   : '贴商品链接做短片，或填品名、加图写广告。'}
               </p>
               <div

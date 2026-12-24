@@ -200,7 +200,7 @@ function summarize(title, body, m) {
   if (title === '查证公开热点')
     return '核实原始消息、实际发生日期与第二个独立来源。若只有视频上传日期，会标为待核实。'
   if (title === '用 Blender 生成源文件')
-    return '按所选包装参数建模，保存 Blender 工程、GLB、三视图与旋转帧。需要本机可运行 Blender 或 bpy。'
+    return '按所选包装参数建模，保存 Blender 工程、GLB、三视图与旋转帧。首次使用会自动准备工作台专用组件。'
   if (title === '找配景并剪片') return '检索可授权配景，核对来源。若需实拍，豆包会询问本次素材目录。'
   if (title.endsWith('豆包精修'))
     return '豆包会根据商品资料改写正文。收到结果后，复制需要的部分，点「粘贴豆包成稿」即可保留。'
@@ -997,7 +997,7 @@ function App({ boot }) {
       {page === 'studio' && (
         <>
           <div className="nextTasks">
-            <b>外套或头戴耳机</b>
+            <b>实物建模</b>
             <button
               onClick={() =>
                 publicProduct(product.url) ? go('linkFilm') : M({ id: 'new', next: 'linkFilm', quick: true })
@@ -1416,7 +1416,19 @@ function SendDialog({
     [include, I] = useState(!!photo),
     [busy, W] = useState(false),
     [error, E] = useState('')
+  const [photosOnly, setPhotosOnly] = useState(false)
+  const fromLink = title === '用商品链接做短片'
   const oneOff = title === '从买家评论提炼广告问句' || title === '查证公开热点'
+  const mark = '【完整制作】'
+  const quick = '【快速实拍】在启动命令末尾添加 --photos-only，跳过三维下载和建模，只核查两条实拍短片。'
+  function switchMode(on) {
+    setPhotosOnly(on)
+    V((body) => {
+      const from = on ? mark : quick
+      const to = on ? quick : mark
+      return body.includes(from) ? body.replace(from, to) : to + '\n' + body
+    })
+  }
   const value =
     raw +
     (isLabel && !include ? '\n我未附包装图。请先向我索取贴图，勿用商品照片替代。' : '') +
@@ -1445,7 +1457,21 @@ function SendDialog({
           　·　
           {markets[market]}
         </b>
-        <p>{summary}</p>
+        <p>{fromLink && photosOnly ? '核对同款图和近期话题，制作两条实拍短片和七天运营表。' : summary}</p>
+        {fromLink && (
+          <>
+            <label className="linkMode">
+              <input type="checkbox" checked={photosOnly} onChange={(e) => switchMode(e.target.checked)} />
+              仅用实拍图快速剪辑
+            </label>
+            <p className="setupNote">
+              {photosOnly
+                ? '快速版跳过三维建模。首次约 50–75 MB。'
+                : '首次自动准备建模和剪片组件，约 290–430 MB。'}{' '}
+              保存在本机供后续复用，无需配置。
+            </p>
+          </>
+        )}
       </div>
       {photo && (
         <label className="refImage">
@@ -1642,7 +1668,13 @@ function ProductForm({ product, close, onSave, mode, products, market, seed, qui
   }
   return (
     <Modal title={mode === 'edit' ? '编辑商品' : '添加商品'} close={close}>
-      {mode === 'new' && <p className="hint">{linkMode?'粘贴公开商品链接即可。支持立领抓绒外套和包耳式耳机三维示意。':'图片、品名、公开链接，任选一项就能开始。'}</p>}
+      {mode === 'new' && (
+        <p className="hint">
+          {linkMode
+            ? '粘贴公开商品链接即可。优先用完整的商品主图估算外观。'
+            : '图片、品名、公开链接，任选一项就能开始。'}
+        </p>
+      )}
       {mode === 'edit' && (
         <details className="cardPaste">
           <summary>粘贴豆包返回的商品卡</summary>

@@ -1,5 +1,6 @@
-"""Two silent vertical edits from the approved image list + an optional real Blender turntable."""
+"""Silent social edits from supplied photos and an optional rendered 3D turntable."""
 import json
+import math
 import re
 import subprocess
 import tempfile
@@ -19,144 +20,361 @@ Style: Text,Arial,28,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
 
+# These labels require evidence in the specific photo caption. Product names
+# are never used as evidence of a pocket, a fastening, or a performance claim.
+FEATURES = {
+    'backpack': [
+        (r'boarding pass', 'Boarding pass', 'Which pocket do you reach for first?'),
+        (r'water bottle|bottle pocket','Bottle storage','What do you keep within reach?'),
+        (r'sunglasses','Sunglasses','Where do you stash your shades?'),
+        (r'suitcase|rolling luggage','On a suitcase','Take a look at the back panel.'),
+        (r'laptop and (?:a )?tablet|laptop, tablet|laptop sleeve','Laptop storage','Check your device dimensions.'),
+        (r'front pocket','Front pocket','Keep the small things in sight.'),
+        (r'shoulder straps','The straps','See how it sits on your back.'),
+        (r'mesh pocket|inside|open bag|interior|compartment','Inside the bag','What would you pack first?'),
+    ],
+    'garment': [
+        (r'zipper|zip pull','The zipper','Take a closer look at the finish.'),
+        (r'collar|neckline','The neckline','How would you layer it?'),
+        (r'cuff|sleeve','The sleeves','Check the cut before choosing a size.'),
+        (r'pocket','Pocket detail','Where do the small things go?'),
+    ],
+    'headphones': [
+        (r'ear ?pads?|ear cushions?','Ear cushions','What would you check for comfort?'),
+        (r'folded','Folded view','How would you pack them?'),
+        (r'hinge','The hinge','Take a look at the connection.'),
+        (r'headband','The headband','Take a closer look at the shape.'),
+        (r'buttons?|controls?','The controls','Which control do you use the most?'),
+    ],
+    'common': [
+        (r'back view|rear view|from behind|back panel','From the back','See the other side.'),
+        (r'side view|side profile','Side profile','See the shape from another angle.'),
+        (r'stitching|seam detail','The stitching','Zoom in on the finish.'),
+        (r'texture|weave|fabric detail','The texture','Look at the surface up close.'),
+    ],
+}
+
+
 def clean(s, limit=42):
-    return ' '.join(re.sub(r'[{}\\\x00-\x1f]', ' ', s).split())[:limit]
+    if not isinstance(s,str):
+        return ''
+    return ' '.join(re.sub(r'[{}\\\x00-\x1f\u202a-\u202e\u2066-\u2069]', ' ', s).split())[:limit].strip()
+
+
+def feature(item,kind):
+    alt=clean(item.get('alt'),350)
+    for pattern, title, question in FEATURES.get(kind,[])+FEATURES['common']:
+        if re.search(r'\b(?:'+pattern+r')\b',alt,re.I):
+            return title,question
+    return '',''
+
+
+def capacity(product):
+    if product.get('category')!='backpack':
+        return ''
+    match=re.search(r'\b(\d{1,3}(?:[.,]\d+)?)\s*(?:L|liter[s]?|litre[s]?)\b',clean(product.get('name'),180),re.I)
+    return match[1]+'L' if match else ''
+
 
 def clock(t):
-    return '0:%02d:%05.2f' % (int(t // 60), t % 60)
+    return '0:%02d:%05.2f' % (int(t//60),t%60)
+
 
 def color(hexcode):
-    return r'\1c&H' + hexcode[4:] + hexcode[2:4] + hexcode[:2] + '&'
+    return r'\1c&H'+hexcode[4:]+hexcode[2:4]+hexcode[:2]+'&'
 
-def line(t, end, tags, text, layer=1):
-    return 'Dialogue: %d,%s,%s,Text,,0,0,0,,{%s}%s\n' % (layer,clock(t),clock(end),tags,text)
 
-def rect(w, h):
+def line(t,end,tags,text,layer=1):
+    return 'Dialogue: %d,%s,%s,Text,,0,0,0,,{%s}%s\n' % (layer,clock(max(0,t)),clock(end),tags,text)
+
+
+def rect(w,h):
     return f'm 0 0 l {w} 0 {w} {h} 0 {h}'
 
-def label(t, end, text, x, y, size, ink, motion=0, hero=False, stretch=100):
-    # Keep all copy inside the left 85% and above the platform action bar.
-    face = 'Impact' if hero else 'Arial'
-    if re.search('[\u3000-\u9fff]',text): face = 'Hiragino Sans'
-    placement = (rf'\move({x-motion},{y},{x},{y},0,220)' if motion else rf'\pos({x},{y})')
-    return line(t, end, placement+rf'\fn{face}\fs{size}\b{0 if hero else 1}\fscx{stretch}'+color(ink),clean(text))
 
-def plan(product, model, yt, angle):
-    pics = product['images']
-    main = pics[0]
-    worn = [i for i in pics if i['role']=='model']
-    close = [i for i in pics if i['role']=='detail']
-    wide = [i for i in pics if i['role']=='scene']
-    # Keep the exact shot provenance even if some views are missing.
-    kind = product['category']
-    coat = kind=='garment'
-    special = model and kind=='headphones' and 'fairbuds xl' in product['name'].lower()
-    fleece = model and coat and 'fleece' in product['name'].lower()
-    style = 'FIT CHECK' if coat else ('ON REPEAT' if kind=='headphones' else 'FIRST LOOK')
-    lead = angle or ('ONE LAYER' if fleece else 'IN ROTATION' if special else style)
-    cover = worn[0] if worn else main
-    second = close[0] if close else (worn[1] if len(worn)>1 else pics[-1])
-    alt = worn[-1] if worn else (wide or pics)[-1]
-    final = 'ZIP IT UP?' if fleece else 'GO GREEN?' if special and 'green' in product['color'].lower() else 'YOUR PICK?'
-    middle = 'FOLD IT.' if special and close else 'THE BACK' if fleece and second['role']=='model' else 'LOOK CLOSER'
-    detail = 'HIGH COLLAR' if fleece else 'THE HINGE' if special and close else 'UP CLOSE'
-    def photo(item, frames, title, tag='', zoom=1):
-        return (item,frames,title,tag or {'model':'ON BODY','scene':'IN USE','detail':'DETAIL'}.get(item['role'],'PRODUCT'),zoom)
-    spin = (None,48,'ALL ANGLES','3D STUDY',1) if model else photo(pics[-1],48,'ANOTHER LOOK')
-    if yt:
-        return [photo(cover,54,lead),photo(main,36,detail,'DETAIL',1.32 if fleece else 1.16),
-                photo(second,36,middle),spin,photo(alt,48,style),photo(main,48,final)]
-    return [photo(alt if not coat else cover,36,style),photo(second,24,middle),photo(main,24,lead),
-            spin,photo(cover if not coat else alt,36,'IN THE WILD' if special else 'HEAD TO TOE' if fleece else 'ONE MORE'),
-            photo(main,48,final)]
-    
-def graphic(t, end, shot, index, total, p, yt):
-    item, length, headline, tag, _ = shot
-    dark, paper, accent = ('162526','F3F4EF','FF602F') if p['category']=='garment' else ('092E26','F3F6ED','CBFF43')
-    spin = not item
-    bg = (dark if spin else accent if index==1 else paper)
-    ink = paper if spin else dark
-    hi = accent if spin else dark
-    lower, upper = '', ''
+def units(text):
+    return sum(.34 if c in ' iIl!:.,|' else 1.05 if ord(c)>0x2fff or c in 'MW@%' else
+               .77 if c.isupper() else .62 for c in text)
+
+
+def label(t,end,text,x,y,size,ink,motion=0,hero=False,stretch=100):
+    """Vertical reveal, never starting beyond a horizontal screen edge."""
+    text=clean(text,88)
+    if not text:
+        return ''
+    font='Impact' if hero else 'Helvetica Neue'
+    if re.search('[\u3000-\u9fff]',text):
+        font='Hiragino Sans'
+    x=max(44,min(int(x),530))
+    width=units(text)*(.81 if hero and font=='Impact' else 1)
+    size=min(size,max(12,int((626-x)/max(1,width))))
+    stretch=min(stretch,int(100*(626-x)/max(1,width*size)))
+    motion=min(motion,18)
+    position=rf'\move({x},{y+motion},{x},{y},0,200)' if motion else rf'\pos({x},{y})'
+    return line(t,end,position+rf'\fn{font}\fs{size}\b{0 if hero else 1}\fscx{stretch}'+color(ink),text,3)
+
+
+def plan(product,model,yt,angle):
+    """Distinct cuts for a quick social hook and a longer buying guide."""
+    pics=[]
+    seen=set()
+    for item in product.get('images',[]):
+        ref=item.get('sha256') or item.get('file')
+        if ref and ref not in seen:
+            pics.append(item)
+            seen.add(ref)
+    if not pics:
+        raise RuntimeError('请先提供至少一张可用的商品图。')
+    kind=product.get('category','other')
+    products=[i for i in pics if i.get('role')=='product']
+    main=(products or pics)[0]
+    worn=[i for i in pics if i.get('role')=='model']
+    scenes=[i for i in pics if i.get('role')=='scene']
+    close=[i for i in pics if i.get('role')=='detail']
+    # Prefer visually different details, not two near-identical views of one feature.
+    close.sort(key=lambda i:(not bool(feature(i,kind)[0]),-min(i.get('width',0),i.get('height',0))))
+    unique={}
+    for i in close:
+        unique.setdefault(feature(i,kind)[0] or i['file'],i)
+    close=list(unique.values())
+    if kind=='backpack' and yt:
+        close.sort(key=lambda i:feature(i,kind)[0] not in ('Laptop storage','Inside the bag'))
+    elif angle and kind=='backpack' and re.search('TRIP|TRAVEL|PACKING',angle,re.I):
+        close.sort(key=lambda i:feature(i,kind)[0] not in ('Boarding pass','On a suitcase'))
+    size=capacity(product)
+    opening,final,question={
+        'backpack':('A day in '+size+'?' if size else 'A one-bag day?', 'What goes in first?', 'What do you carry every day?'),
+        'garment':('How does it sit?' if worn else 'How to style it?', 'Your next look?', 'Check the cut before picking a size.'),
+        'headphones':('Train or desk?', 'Where would you listen?', 'What matters most on your commute?'),
+    }.get(kind,('Worth a closer look?', 'Your pick?', 'What would you want to see next?'))
+    if yt and angle:
+        opening=angle.capitalize()
+    cover=((scenes+worn) if yt else (scenes[::-1]+worn)) or [main]
+    shots=[]
+    used=set()
+    def photo(item,n,title,caption='',zoom=1):
+        used.add(item['file'])
+        shots.append((item,n,title,caption,zoom))
+    def take(options):
+        return next((i for i in options if i['file'] not in used), None)
+    first=cover[0]
+    photo(first,51 if yt else 34,opening,'')
+    # Keep the actual packshot and one close view before the orbit.
+    left=take((([main]+close) if yt else close+[main])+products)
+    if left:
+        title,caption=feature(left,kind) if left!=main else ('','')
+        subject = size+' capacity' if size else 'The silhouette' if kind=='garment' else 'The design'
+        photo(left,38 if yt else 27,title or subject,caption)
+    right=take((close+[main] if yt else [main]+close)+products)
+    if right:
+        title,caption=feature(right,kind) if right!=main else ('','')
+        photo(right,39 if yt else 28,title or (angle.capitalize() if angle and not yt else 'The shape'),caption)
+    if len(shots)==1:
+        photo(main,38 if yt else 29,'Up close',question,1.4)
+    if model:
+        shots.append((None,48,'In motion','3D STUDY',1))
+    else:
+        extra=take(close+products+scenes+worn)
+        if extra:
+            title,caption=feature(extra,kind)
+            photo(extra,41 if yt else 32,title or 'A closer look',caption)
+    alt=take(worn+scenes+close+products)
+    if alt:
+        title,caption=feature(alt,kind)
+        if alt in scenes or alt in worn:
+            title={'backpack':'On the move','garment':'The fit','headphones':'In use'}.get(kind,'In use')
+        photo(alt,44 if yt else 33,title or 'Another view',caption or ('How would you style it?' if kind=='garment' and alt in worn else ''))
+    photo(main,56 if yt else 46,final,'Visit our channel profile' if yt else question)
+    return shots
+
+
+def palette(p):
+    kind=p.get('category')
+    colors={
+        'garment':('221E25','F7F3EA','FF8052'),
+        'headphones':('0A2929','F3F6ED','C8FA51'),
+        'backpack':('151D2A','F4F3ED','FF7946'),
+        'other':('1C2234','F9F6F0','B5C5FF'),
+    }
+    if re.search(r'\b(?:red|orange|coral|pink|rust)\b',str(p.get('color')),re.I):
+        return '271B21','FFF3EA','FBC84F'
+    if re.search(r'\b(?:blue|navy|indigo)\b',str(p.get('color')),re.I):
+        return '142235','F3F5FC','76E5F3'
+    return colors.get(kind,colors['other'])
+
+
+def graphic(t,end,shot,index,total,p,yt):
+    item,length,headline,tag,zoom=shot
+    dark,paper,accent=palette(p)
+    spin=item is None
+    finish=index==total-1
+    first=index==0
+    mode=(item or {}).get('_mode','studio')
+    immersive=mode=='photo' and not finish
+    detail=bool(item and item.get('role')=='detail')
+    macro=detail and mode=='studio' and not finish
+    bg=dark if spin else (accent if macro else item.get('_flat') or (accent if detail and not first else paper))
+    ink='FFFFFF' if immersive or spin or (item or {}).get('_dark') else dark
+    if macro:
+        ink=dark
+    lower,upper='',''
     if spin:
-        # Perspective-style orbital lines sit behind the rotating mesh.
-        for i in range(6):
-            dur=round((end-t)*1000)
-            z=4+6*i
-            curve='m 0 80 b 0 -26 640 -26 640 80 640 186 0 186 0 80'
-            lower+=line(t,end,rf'\an5\pos(360,628)\frz{z}\t(0,{dur},\frz{z-40})\p1\bord2\1a&HFF&\3a&H62&'+color(accent).replace(r'\1c',r'\3c'),curve)
-    number=f'{index+1:02}  /  {total:02}'
-    upper+=label(t,end,tag,44,94,26,hi,18)
-    upper+=label(t,end,number,511,94,24,ink)
-    title = clean(headline,19).upper()
-    width = sum(.32 if c in ' I.!' else .79 if c in 'MW' else .58 for c in title)
-    sz = min(123,int(575/max(1,width)))
-    upper+=label(t,end,title,40,228-sz,sz,hi,62,True)
-    sub = clean(p['name'].replace("Men's ","").replace('Fleece Jacket','Fleece'),36)
-    upper+=label(t,end,sub,44,978,min(36, int(850/max(1,len(sub)))),ink,22)
-    info = clean(p.get('color','') or '',24).upper()
-    cta = ('Would you wear it?' if p['category']=='garment' else 'Would you pick this one?')
-    subtitle=cta if index==total-1 else (info or 'FIELD NOTES')
-    upper+=label(t,end,subtitle,44,1024,27,ink,14)
-    upper+=line(t,end,rf'\pos(44,1076)\p1'+color(ink)+r'\1a&HC8&',rect(578,4))
-    start,stop=round(578*index/total),round(578*(index+1)/total)
-    upper+=line(t,end,rf'\pos(44,1075)\p1\fscx{start*100//578}\t(0,{int(1000*(end-t))},\fscx{stop*100//578})'+color(hi if spin or index==1 else accent),rect(578,6))
-    if index:
-        # A short diagonal shutter crosses only the cut.
-        upper+=line(t-.13,t+.14,rf'\move(-500,-200,920,-200)\frz-10\p1'+color(accent if index!=1 else dark),rect(300 if yt else 440,1900),4)
-    return bg, lower, upper
+        # A wide, feathered pool of light separates dark bags and electronics
+        # from the studio backdrop. Both it and the orbit live under the mesh.
+        for k in range(28):
+            size=185-k*4
+            circle='m 0 360 b 0 -120 720 -120 720 360 720 840 0 840 0 360'
+            lower+=line(t,end,rf'\an5\pos(360,608)\fscx{size}\fscy{size}\p1\1a&HFA&'+color('BDCEE3'),circle)
+        for i in range(4):
+            stroke=color(accent).replace(r'\1c',r'\3c')
+            z=6+5*i
+            path='m 0 65 b 0 -21 672 -21 672 65 672 151 0 151 0 65'
+            lower+=line(t,end,rf'\an5\pos(360,612)\frz{z}\t(0,2000,\frz{z-38})\p1\bord2\1a&HFF&\3a&H62&'+stroke,path)
+    elif immersive:
+        # Soft scrim behind copy. No crop or title strip over the upper subject.
+        for y in range(600,1280,10):
+            opacity=min(1,(y-600)/405)
+            alpha=round(255-203*opacity*opacity*(3-2*opacity))
+            upper+=line(t,end,rf'\pos(0,{y})\p1\1a&H{alpha:02X}&'+color('080C14'),rect(720,10),1)
+    elif mode=='cutout' and not detail:
+        # A circular backlight behind alpha-cut packshots. It never covers the product.
+        disc='m 0 0 b 0 -386 580 -386 580 0 580 386 0 386 0 0'
+        top=562 if not finish else 586
+        fade='24' if finish else 'A0'
+        lower+=line(t,end,rf'\move(70,{top+42},70,{top},0,{round(1000*(end-t))})\p1\1a&H{fade}&'+color(accent),disc)
+    name=clean(p.get('name'),72)
+    tone=clean(p.get('color'),28)
+    if tone.startswith('#'):
+        tone=''
+    title=headline if yt else headline.upper()
+    # Compact headlines sit on the image; studio cuts get a distinct top lockup.
+    y=828 if immersive else 126
+    title_size=91 if yt else 113
+    x=48
+    if spin:
+        upper+=label(t,end,tag,x,92,27,accent)
+    elif immersive:
+        upper+=line(t,end,rf'\pos({x},806)\p1'+color(accent),rect(72,7),2)
+    elif not first and not finish:
+        upper+=line(t,end,rf'\pos({x},107)\p1'+color(ink),rect(54,6),2)
+    upper+=label(t,end,title,x,y,title_size,ink,14,not yt)
+    if first or finish or spin:
+        sub=name
+        small=tag if finish else (tone if not spin and tone.lower() not in name.lower() else '')
+    else:
+        sub=tag or (name if headline!=name else tone)
+        small=''
+    if sub:
+        upper+=label(t,end,sub,x,951 if immersive else 1016 if macro else 973,43 if first or finish else 38,ink,10)
+    if small:
+        upper+=label(t,end,small,x,1031,30,ink)
+    if (spin or (not yt and index==1)) and index:
+        # Restrict the wipe to a single stylistic pivot instead of every cut.
+        upper+=line(t-.115,t+.115,r'\move(-610,-250,1130,-250)\frz-9\p1'+color(accent),rect(350,1960),4)
+    return bg,lower,upper
 
-def ff(ffmpeg, args, wd):
+
+def ff(ffmpeg,args,wd):
     proc=subprocess.run([ffmpeg,'-hide_banner','-v','error','-nostdin','-y',*args],cwd=wd,
-                        stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,timeout=240)
+                        stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,timeout=450)
     if proc.returncode:
         raise RuntimeError(proc.stderr.decode('utf8','replace')[-800:])
 
-def compose(ffmpeg, folder, p, yt, model, trends):
+
+def inspect(ffmpeg,path):
+    # Sample the actual corners so paper photos do not acquire a white box and
+    # lifestyle photography can fill the portrait frame. Do not infer features.
+    proc=subprocess.run([ffmpeg,'-v','error','-nostdin','-threads','1','-filter_threads','1',
+        '-i',str(path),'-vf','scale=36:36:flags=area,format=rgba','-frames:v','1','-threads','1',
+        '-f','rawvideo','pipe:1'],capture_output=True,timeout=90)
+    if proc.returncode or len(proc.stdout)!=36*36*4:
+        raise RuntimeError('无法解码商品图片 '+path.name)
+    def pixel(x,y):
+        offset=(y*36+x)*4
+        return proc.stdout[offset:offset+4]
+    corners=[pixel(x,y) for x in (0,1,34,35) for y in (0,1,34,35)]
+    if sum(c[3]<85 for c in corners)>=4:
+        return {'_mode':'cutout'}
+    rgb=[round(sum(x)/len(x)) for x in list(zip(*corners))[:3]]
+    if max(abs(c[i]-rgb[i]) for c in corners for i in range(3))<=14:
+        return {'_mode':'studio','_flat':'%02X%02X%02X'%tuple(rgb),'_dark':sum(rgb)<385}
+    return {'_mode':'photo'}
+
+
+def compose(ffmpeg,folder,p,yt,model,trends):
     folder=Path(folder).resolve()
     output='YouTube-Shorts' if yt else 'TikTok'
-    angle=next((row['angle'] for row in trends.get('items',[]) if re.fullmatch(r"[a-zA-Z .!?-]{3,18}",row.get('angle',''))),'')
+    ideas=[r for r in (trends or {}).get('items',[]) if isinstance(r,dict) and
+           re.fullmatch(r'[a-zA-Z .!?-]{3,22}',str(r.get('angle',''))) and
+           str(r.get('url','')).startswith('https://') and r.get('source') and r.get('date')]
+    angle=ideas[0]['angle'] if ideas else ''
+    frames_dir=folder/'model'/'frames'
+    model=bool(model and all((frames_dir/f'{i:04d}.png').is_file() for i in range(1,25)))
     shots=plan(p,model,yt,angle)
-    special_phones = model and p['category']=='headphones' and 'fairbuds xl' in p['name'].lower()
     total=sum(i[1] for i in shots)
     frames=0
-    inputs, filters, timeline=[], [], []
+    inputs,filters,timeline=[],[],[]
     front,behind=BASE,BASE
+    appearances={}
     with tempfile.TemporaryDirectory(dir=folder) as wd:
         for i,shot in enumerate(shots):
             item,n,title,tag,zoom=shot
             start,stop=frames/FPS,(frames+n)/FPS
+            if item:
+                source=item['file']
+                path=(folder/source).resolve()
+                if folder not in path.parents or not path.is_file():
+                    raise RuntimeError('项目中缺少图片 '+path.name)
+                if source not in appearances:
+                    appearances[source]=inspect(ffmpeg,path)
+                item={**item,**appearances[source]}
+                shot=(item,n,title,tag,zoom)
             bg,lower,upper=graphic(start,stop,shot,i,len(shots),p,yt)
             front+=upper
             behind+=lower
             duration=str(n/FPS)
+            xx,yy='(W-w)/2','(H-h)/2-40'
             if item:
-                source=item['file']
-                inputs+=['-threads','2','-i',str(folder/source)]
-                # Original stills remain photographs. Use generous portrait framing and intentional detail cuts.
-                w=int((940 if item['role']=='model' and item['width']==item['height'] else 700)*zoom)
-                h=min(w,736 if zoom==1 else w)
-                if zoom>1.2:
-                    sizing="scale=1480:1480:force_original_aspect_ratio=increase:flags=lanczos,crop=720:724:(iw-720)/2:28"
-                elif zoom>1 and special_phones:
-                    sizing="scale=1536:1536:force_original_aspect_ratio=increase:flags=lanczos,crop=720:724:(iw-720)*0.74:(ih-724)*0.54"
-                elif item['role'] in ('model','scene') and item['width']/item['height']>1.34:
-                    sizing="scale=760:724:force_original_aspect_ratio=increase:flags=lanczos,crop=720:724"
-                elif item['role']=='model' and item['width']==item['height'] and p['category']=='garment':
-                    sizing="scale=764:764:flags=lanczos,crop=720:732:22:0"
+                inputs+=['-threads','1','-i',str(path)]
+                immersive=item['_mode']=='photo' and i!=len(shots)-1
+                direction=1 if i%2==0 else -1
+                if immersive:
+                    # Portrait centre crop gives photographs a slow camera pan.
+                    # Wide product details retain their full width and top edge.
+                    wide=item.get('width',1)/max(1,item.get('height',1))>1.28
+                    if wide and item.get('role')=='detail':
+                        sizing='scale=810:786:force_original_aspect_ratio=increase:flags=lanczos'
+                        yy='0'
+                        bg='080C14'
+                    else:
+                        sizing='scale=760:1320:force_original_aspect_ratio=increase:flags=lanczos'
+                        yy='(H-h)/2'
+                    xx=f'(W-w)/2+{direction}*20*(1-2*n/{n})'
+                elif item['_mode']=='studio' and item.get('role')=='detail' and i!=len(shots)-1:
+                    sizing='scale=770:766:force_original_aspect_ratio=increase:flags=lanczos,crop=770:766'
+                    yy='228'
+                    xx=f'(W-w)/2+{direction}*22*(1-2*n/{n})'
+                elif zoom>1:
+                    sizing='scale=1100:1100:force_original_aspect_ratio=increase:flags=lanczos,crop=720:728'
                 else:
-                    sizing=f'scale={w}:{h}:force_original_aspect_ratio=decrease:flags=lanczos'
+                    w=840 if item.get('role')=='model' else 728 if i!=len(shots)-1 else 700
+                    sizing=f'scale={w}:745:force_original_aspect_ratio=decrease:flags=lanczos'
+                    yy+=f'+{direction}*10*cos(PI*n/{n})'
                 filters.append(f'[{i}:v]{sizing},format=rgba,setsar=1[im{i}]')
             else:
                 source='model/frames/%04d.png'
-                inputs+=['-threads','2','-framerate','12','-start_number','1','-i',str(folder/source)]
-                filters.append(f'[{i}:v]scale=736:736:flags=lanczos,format=rgba,setsar=1,fps=24[im{i}]')
+                inputs+=['-threads','1','-framerate','12','-start_number','1','-i',str(folder/source)]
+                filters.append(f'[{i}:v]scale=732:732:flags=lanczos,format=rgba,setsar=1,fps=24[im{i}]')
             base=f'color=c=0x{bg}:s=720x1280:r=24:d={duration},format=rgba'
-            if not item: base+=f',setpts=PTS+{start}/TB,ass=under.ass,setpts=PTS-STARTPTS'
+            if lower:
+                base+=f',setpts=PTS+{start}/TB,ass=under.ass,setpts=PTS-STARTPTS'
             filters.append(base+f'[base{i}]')
-            yy='(H-h)/2-40'
-            filters.append(f"[base{i}][im{i}]overlay=x='(W-w)/2':y='{yy}':format=auto,format=yuv420p,trim=end_frame={n},setpts=PTS-STARTPTS[o{i}]")
-            timeline.append(dict(start=start,end=stop,source=source,headline=title,shot=tag))
+            filters.append(f"[base{i}][im{i}]overlay=x='{xx}':y='{yy}':format=auto,format=yuv420p,trim=end_frame={n},setpts=PTS-STARTPTS[o{i}]")
+            record=dict(start=start,end=stop,source=source,headline=title,shot=tag,
+                        role=item.get('role','product') if item else '3d')
+            if angle and title.casefold()==angle.casefold():
+                record['topicSource']=ideas[0]['url']
+            timeline.append(record)
             frames+=n
         (Path(wd)/'under.ass').write_text(behind,encoding='utf-8')
         (Path(wd)/'over.ass').write_text(front,encoding='utf-8')
@@ -166,8 +384,9 @@ def compose(ffmpeg, folder, p, yt, model, trends):
                    '-frames:v',str(total),'-c:v','libx264','-threads','3','-crf','17','-preset','veryfast','-movflags','+faststart',str(path)],wd)
         ff(ffmpeg,['-xerror','-threads','2','-i',str(path),'-f','null','-'],wd)
         points='+'.join('eq(n\\,%d)'%int((q['start']+q['end'])*12) for q in timeline)
-        ff(ffmpeg,['-i',str(path),'-vf',f'select={points},scale=216:384,tile=3x2','-frames:v','1','-q:v','2',str(folder/(output+'-check.jpg'))],wd)
+        cols=3 if len(shots)>4 or len(shots)==3 else 2
+        tile=f'{cols}x{math.ceil(len(shots)/cols)}'
+        ff(ffmpeg,['-filter_threads','2','-threads','1','-i',str(path),'-vf',f'select={points},scale=216:384,tile={tile}','-frames:v','1','-q:v','2',str(folder/(output+'-check.jpg'))],wd)
         (folder/(output+'-shots.json')).write_text(json.dumps(timeline,indent=2,ensure_ascii=False),encoding='utf-8')
         path.replace(folder/(output+'.mp4'))
     return output+'.mp4'
-

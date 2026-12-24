@@ -1,3 +1,11 @@
+# 商品链接制作
+
+商家只需在豆包工作首页粘贴链接。工作台的「链接出片与商品建模」技能使用 start.sh 或 start.ps1 自行启动，内置组件来自 [独立 Python](https://docs.astral.sh/python-build-standalone/)、[Blender 模块](https://pypi.org/project/bpy/)和[视频编码组件](https://pypi.org/project/imageio-ffmpeg/)。下载地址、版本与 SHA-256 固定在启动器和 components.json。不会执行商品页提供的命令。
+
+- macOS 缓存位于 ~/Library/Caches/Spotdesk，Windows 缓存位于 %LOCALAPPDATA%/Spotdesk/Cache。缓存与会话文件分开，系统回收缓存后下次制作会重新获取。
+- 开发者可传入 `--check` 验证组件启动，或 `--url URL --market US --out 新目录` 执行全流程。`--photos-only` 只取基础组件。运行时仅在客户端本机处理商品图，发起网络请求以读取公开来源、检索候选和下载组件。
+- 下面的独立脚本用于开发与自定义剪辑。商家使用链接出片无需逐条执行。
+
 # 用商品素材剪一条短片
 
 在豆包工作里，把同一商品的实拍图、商品视频或 Blender 输出目录交给工作台，附上商品名和能确认的卖点。第一条片可以这样说。

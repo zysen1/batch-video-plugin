@@ -731,3 +731,23 @@
   width: 100%;
   aspect-ratio: auto;
 }
+
+.linkMode {
+  display: flex;
+  gap: 8px;
+  font-size: 13px;
+  align-items: center;
+  margin: 12px 0 4px;
+  cursor: pointer;
+}
+.linkMode input {
+  width: 16px;
+  height: 16px;
+  accent-color: #245f4b;
+  margin: 0;
+}
+.brief .setupNote {
+  font-size: 12px;
+  line-height: 1.55;
+  opacity: 0.85;
+}

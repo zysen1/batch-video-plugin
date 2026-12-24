@@ -1,0 +1,85 @@
+"""Check shot selection, safe headings and optional actual FFmpeg exports."""
+import json
+import os
+from pathlib import Path
+import re
+import unittest
+
+if __package__:
+    from . import reels
+else:
+    import reels
+
+
+def photo(name,role='product',alt=''):
+    return dict(file='images/'+name+'.png',role=role,alt=alt,width=900,height=900)
+
+
+class ReelsTest(unittest.TestCase):
+    def setUp(self):
+        self.product=dict(name='Day pack 18L',category='backpack',color='Red',
+                          images=[photo('hero'),photo('work','scene'),photo('street','scene'),
+                                  photo('pass','detail','A boarding pass in the front pocket'),
+                                  photo('wear','model'),photo('pc','detail','A laptop and tablet')])
+
+    def test_two_distinct_channel_edits_with_supported_details(self):
+        yt,tt=(reels.plan(self.product,True,v,'PACK FOR A TRIP') for v in (True,False))
+        self.assertNotEqual(yt[0][0]['file'],tt[0][0]['file'])
+        self.assertIn('18L',tt[0][2])
+        self.assertIn('Pack for a trip',yt[0][2])
+        self.assertIn('Laptop storage',[s[2] for s in yt])
+        self.assertIn('Boarding pass',[s[2] for s in tt])
+        for shots in (yt,tt):
+            self.assertEqual(len(shots),6)
+            self.assertEqual(shots[-1][0]['file'],'images/hero.png')
+            self.assertEqual([s[3] for s in shots if not s[0]],['3D STUDY'])
+            self.assertNotRegex(str(shots),r'360|EVERY ANGLE|ALL ANGLES')
+            self.assertTrue(all(s[1]>=24 for s in shots))
+
+    def test_sparse_or_unknown_product_no_invented_claims(self):
+        p={'name':'Studio object','category':'other','images':[photo('one')]*2}
+        shots=reels.plan(p,False,True,'')
+        self.assertEqual(len(shots),3)
+        self.assertTrue(all(shot[0] for shot in shots))
+        self.assertNotRegex(str(shots),r'3D|pocket|headband|collar|capacity|laptop')
+        with self.assertRaisesRegex(RuntimeError,'商品图'):
+            reels.plan(dict(images=[]),False,False,'')
+        self.assertEqual(reels.capacity(dict(name='Generic bag',category='backpack')),'')
+        self.assertEqual(reels.feature(photo('one','detail','Product photo'),'headphones'),('',''))
+
+    def test_ass_protects_placement_on_first_frame(self):
+        for hero in (True,False):
+            text=reels.label(0,1,'WWW '+('高山'*26)+r'{\pos(0,0)}',12,120,100,'FFFFFF',80,hero)
+            self.assertIn(r'\move(44,138,44,120,0,200)',text)
+            self.assertNotIn(r'\pos(0,0)',text)
+            self.assertEqual(text.count('{'),1)
+            self.assertNotIn('0:-',text)
+        for yt in (True,False):
+            shots=reels.plan(self.product,True,yt,'')
+            _,_,tags=reels.graphic(0,1,shots[0],0,len(shots),self.product,yt)
+            self.assertNotIn(r'\move(-',tags)
+            self.assertTrue(re.search(r'\\move\(48,',tags))
+
+    @unittest.skipUnless(os.getenv('OPS_OUTPUT'),'Set OPS_OUTPUT to a completed dual-channel campaign')
+    def test_real_exports_with_model_and_attribution(self):
+        folder=Path(os.environ['OPS_OUTPUT'])
+        timings=[]
+        for stem in ('TikTok','YouTube-Shorts'):
+            clip=folder/(stem+'.mp4')
+            self.assertIn(b'ftyp',clip.read_bytes()[:16])
+            self.assertTrue((folder/(stem+'-check.jpg')).stat().st_size>1000)
+            shots=json.loads((folder/(stem+'-shots.json')).read_text())
+            self.assertEqual(shots[0]['start'],0)
+            self.assertTrue(all(a['end']==b['start'] for a,b in zip(shots,shots[1:])))
+            evidence=json.loads((folder/'trends.json').read_text())['items']
+            for shot in shots:
+                if shot.get('topicSource'):
+                    self.assertIn(shot['topicSource'],[r['url'] for r in evidence])
+            self.assertTrue(any(s['role']=='3d' and s['shot']=='3D STUDY' for s in shots))
+            self.assertEqual(len(list((folder/'model'/'frames').glob('*.png'))),24)
+            timings.append(shots[-1]['end'])
+        self.assertLess(timings[0],timings[1])
+
+
+if __name__=='__main__':
+    unittest.main()

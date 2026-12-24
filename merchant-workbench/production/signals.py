@@ -36,11 +36,33 @@ LOCAL = {
     'NL':('nl','fleecejack|winterjas','koptelefoon|hoofdtelefoon'),
 }
 QUERIES = {
-    'garment': ('fleece jacket|winter layers|ski jacket|fleece jackets|layering',
-                'winter layering|winter outfits|fleece jackets|winter style'),
+    'garment': ('street style|outfit ideas|everyday outfits|layering',
+                'seasonal style|winter outfits|fleece jackets|summer outfits'),
     'headphones': ('over-ear headphones|noise-cancelling headphones|headphones',
                    'travel headphones|headphones for travel|headphones for|travel essentials'),
+    'backpack': ('travel backpack|travel backpacks|commuter backpack|laptop backpack',
+                 'backpack packing|packing tips|carry-on packing|one bag travel'),
+    'other': (),
 }
+PACK_TERMS = {'DE':'Rucksack|Reiserucksack|Handgepäck', 'FR':'sac à dos|bagage cabine',
+              'ES':'mochila|equipaje de mano','JP':'リュック|バックパック|機内持ち込み',
+              'IT':'zaino|bagaglio a mano','NL':'rugzak|handbagage'}
+# A product name is a local hint. Only these public nouns can enter an RSS query.
+NOUNS = ('coffee maker','coffee grinder','travel mug','water bottle','tumbler',
+         'running shoes','desk lamp','reading lamp','phone case','power bank',
+         'portable charger','wireless charger','mechanical keyboard','wireless mouse',
+         'carry-on luggage','travel organizer','lunch box','air fryer','yoga mat',
+         'camping tent','camping lantern','tote bag','sling bag','crossbody bag',
+         'cycling helmet','sunglasses','smartwatch','camera lens','tripod','earbuds',
+         'fleece jacket','windbreaker','rain jacket','summer dress','linen shirt',
+         'hoodie','sweater','laptop backpack','travel backpack','daypack')
+
+
+def _topic(keyword):
+    if not isinstance(keyword,str):
+        return ''
+    words=' '.join(re.findall('[a-z]+',keyword[:200].lower()))
+    return next((term for term in NOUNS if re.search(r'\b'+term.replace('-',' ')+r's?\b', words)), '')
 AVOID = re.compile(
     r'\b(?:kill(?:ed|s)?|dead|dies?|death|victim|tragedy|terror|shooting|war|crime|murder|'
     r'disaster|emergency|accident|fatal|warning|storm|outage|lawsuit|medical|cancer|surgery|'
@@ -61,17 +83,35 @@ AUDIO = re.compile(r'\b(?:headphones?|kopfhörer\w*|casque (?:audio|sans fil)|au
                    r'cascos inalámbricos|cuffie (?:audio|wireless)|koptelefoon|hoofdtelefoon)\b|ヘッド(?:ホン|フォン)', re.I)
 TRIP = re.compile(r'\b(?:travell?\w*|flight\w*|airports?|airpl\w*|flying|commut\w*|trains?|carry.on|reise\w*|voyage|viaje)\b|旅行|通勤', re.I)
 PACK = re.compile(r'\b(?:travel|airport|carry.on|flight) (?:essentials?|packing list|must.haves?)\b', re.I)
+BACKPACK = re.compile(r'\b(?:backpacks?|daypacks?|rucksacks?|reiserucksack|sacs? à dos|mochilas?|zaino|rugzak)\b|リュック|バックパック', re.I)
+PACKING = re.compile(r'\b(?:packing (?:tips|list|hacks?|light)|pack light|one.bag travel|carry.on packing|handgepäck|bagage cabine|equipaje de mano|bagaglio a mano|handbagage)\b|機内持ち込み',re.I)
+STYLE = re.compile(r'\b(?:street style|outfit ideas|everyday outfits?|summer outfits?)\b',re.I)
 
 
-def _idea(category, title):
-    if AVOID.search(title):
+def _idea(category, title, topic='', market=''):
+    # In a German title, “die” before a capitalised noun is an article.
+    screened = re.sub(r'\b[Dd]ie (?=[A-ZÄÖÜ])','',title) if market=='DE' else title
+    if AVOID.search(screened) or re.search(r'\b(?:Unfall|Rückruf|Notfall|verletzt|getötet|starb|Todesfall)\b',title,re.I):
         return None
-    if category == 'garment':
+    if category == 'backpack':
+        if BACKPACK.search(title):
+            if re.search(r'commut\w+|laptop|office|work bag|everyday',title,re.I):
+                return 8,'OFFICE RUN','标题与通勤包有关。用上班随身物品提问，展示已拍到的收纳细节，不推测电脑适配尺寸。'
+            if TRIP.search(title) or PACKING.search(title):
+                return 7,'PACK FOR A TRIP','从出行清单切入，先给背包全貌再看实际细节。不暗示符合特定航司尺寸限制。'
+            return 5,'WHAT TO PACK?','以随身物品清单开场，用实拍图呈现包型和能核实的结构。'
+        if PACKING.search(title):
+            return 3,'PACKING LIST','标题涉及行李整理，提问观众最先收哪件物品。不引用媒体推荐或具体容量。'
+    elif topic and re.search(r'\b'+topic.replace('-',r'.')+r's?\b',title,re.I):
+        return 8,'IN THE DETAILS','标题与商品类别相符。使用有图为证的细节，不把报道中别款商品的卖点套用到本款。'
+    elif category == 'garment':
+        if STYLE.search(title):
+            return 6,'HOW TO STYLE IT','从搭配选择切入，优先展示真人穿搭或商品全貌。'
         if LAYER.search(title):
             score = 7 if re.search(r'winter layering|lagenlook|重ね着',title,re.I) else 5
-            return score, 'WINTER LAYERS', '标题讨论冬季穿搭。以拉链、立领特写切换到整件旋转，展示叠穿时的轮廓。'
+            return score, 'WINTER LAYERS', '标题讨论冬季穿搭。展示实际搭配或商品轮廓，避免猜测保温性能。'
         if FLEECE.search(title):
-            return 5, 'FLEECE TEXTURE', '标题直接提到摇粒绒。用织纹近景切到袖口、胸袋和整件造型。'
+            return 5, 'LAYERING IDEAS', '标题提到抓绒穿搭。只有资料确认材质后再描述面料。'
         if OUTDOOR.search(title):
             return 3, 'OUTDOOR LAYERS', '户外夹克是相邻话题。演示中层穿搭，避免暗示防水或滑雪防护性能。'
     elif category == 'headphones':
@@ -80,22 +120,25 @@ def _idea(category, title):
                 return 6, 'TRAVEL MODE', '标题同时提到出行和耳机。用登机牌式转场带出头梁、耳罩和完整轮廓。'
             if re.search(r'\b(?:music|listening|playlist|sound|studio|audio|listens?)\b',title,re.I):
                 return 5, 'LISTEN CLOSER', '耳机与聆听场景相关。以节拍线条衔接耳罩细节和整体旋转，无需借用原曲。'
-            return 3, 'OVER THE EAR', '标题涉及耳机。可展示头梁和耳罩结构，报道所述型号与性能不能直接套用。'
+            return 3, 'NOW LISTENING', '标题涉及耳机。展示外观，报道所述型号与性能不能直接套用。'
         if PACK.search(title):
             return 2, 'TRAVEL MODE', '标题讨论旅行必备品。把耳机放入随身清单场景，不暗示媒体推荐该产品。'
     return None
 
 
-def _sources(category, market):
+def _sources(category, market, topic=''):
     lang, garments, phones = LOCAL.get(market, ('en', '', ''))
-    queries = [garments if category == 'garment' else phones] if garments else QUERIES[category]
+    local={'garment':garments,'headphones':phones,'backpack':PACK_TERMS.get(market)}.get(category)
+    queries = [local] if local else list(QUERIES[category])
+    if topic and not local:
+        queries.insert(0,topic)
     for index, terms in enumerate(queries):
         q = '('+' OR '.join('"'+term+'"' for term in terms.split('|'))+') when:3d'
         args = dict(q=q,hl=f'en-{market}' if lang=='en' else lang,gl=market,ceid=f'{market}:{lang}')
         yield f'Google News {market} #{index+1}', 'https://news.google.com/rss/search?'+urlencode(args)
     yield 'Google Trends '+market, 'https://trends.google.com/trending/rss?geo='+market
-    if market == 'US':
-        yield ('GearJunkie','https://gearjunkie.com/feed') if category == 'garment' else ('SoundGuys','https://www.soundguys.com/feed/')
+    if market == 'US' and category != 'other':
+        yield ('SoundGuys','https://www.soundguys.com/feed/') if category=='headphones' else ('GearJunkie','https://gearjunkie.com/feed')
     elif market == 'GB' and category == 'garment':
         yield 'The Guardian', 'https://www.theguardian.com/fashion/rss'
 
@@ -136,7 +179,7 @@ def _iso(t):
     return t.astimezone(UTC).isoformat(timespec='seconds').replace('+00:00','Z')
 
 
-def _candidates(root, provider, category, market, now):
+def _candidates(root, provider, category, market, now, topic=''):
     for item in root.findall('.//item')[:120]:
         try:
             date = parsedate_to_datetime(item.findtext('pubDate') or '')
@@ -162,7 +205,7 @@ def _candidates(root, provider, category, market, now):
             if urlsplit(link).hostname != 'trends.google.com':
                 continue
             link = 'https://trends.google.com/trends/explore?'+urlencode(dict(geo=market,q=title,date='now 7-d'))
-        match = _idea(category,title)
+        match = _idea(category,title,topic,market)
         if match:
             score, angle, reason = match
             if provider.startswith('Google Trends'):
@@ -171,7 +214,7 @@ def _candidates(root, provider, category, market, now):
                               reason=reason,status='candidate')
 
 
-def collect(category, market):
+def collect(category, market, keyword=''):
     """Return up to six distinct, time-bounded topic leads or an empty list."""
     now = dt.datetime.now(UTC)
     result = dict(items=[],errors=[],checkedAt=_iso(now),notice=NOTICE)
@@ -180,7 +223,11 @@ def collect(category, market):
     if not isinstance(category,str) or category not in QUERIES or not re.fullmatch('[A-Z]{2}',country):
         result['errors'].append('该品类或市场暂未配置可用的选题来源。')
         return result
-    work = dict(_sources(category,country))
+    topic = _topic(keyword)
+    if category=='other' and not topic:
+        result['notice']='未识别到可安全检索的具体品类，未发送商品信息。'
+        return result
+    work = dict(_sources(category,country,topic))
     responses = queue.Queue()
 
     def query(name, url):
@@ -188,7 +235,7 @@ def collect(category, market):
             doc = _read(url)
             if doc.tag != 'rss':
                 raise ValueError('来源没有返回 RSS')
-            responses.put((name,list(_candidates(doc,name,category,country,now)),None))
+            responses.put((name,list(_candidates(doc,name,category,country,now,topic)),None))
         except HTTPError as exc:
             responses.put((name,[],f'HTTP {exc.code}'))
         except (URLError,OSError,ET.ParseError,ValueError) as exc:
@@ -232,5 +279,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('category',choices=tuple(QUERIES))
     parser.add_argument('market',nargs='?',default='US')
+    parser.add_argument('--keyword',default='')
     args = parser.parse_args()
-    print(json.dumps(collect(args.category,args.market),ensure_ascii=False,indent=2))
+    print(json.dumps(collect(args.category,args.market,args.keyword),ensure_ascii=False,indent=2))

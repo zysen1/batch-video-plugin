@@ -83,18 +83,42 @@ def _filename(films,key):
     return name
 
 
-def _creative(name,category,color,market):
+def _creative(name,category,color,market,images=()):
     identity = name
     if color and color.casefold() not in name.casefold():
         identity += ' in '+color
     # Ask for preferences. An appearance study cannot substantiate performance.
+    evidence = ' '.join(_public(i.get('alt')) for i in images if isinstance(i,dict))
+    has = lambda pattern: bool(re.search(r'\b(?:'+pattern+r')\b',evidence,re.I))
+    bag_details = []
+    if has('front pocket'):
+        bag_details.append('the front pocket')
+    if has(r'laptop and (?:a )?tablet|laptop, tablet|laptop sleeve'):
+        bag_details.append('the laptop storage')
+    if has(r'shoulder straps'):
+        bag_details.append('the shoulder straps')
+    if has(r'side pocket'):
+        bag_details.append('the side pocket')
+    bag_body = ('Take a look at '+' and '.join(bag_details[:2])+'. ' if bag_details else '')
+    bag_body += 'Compare the bag dimensions with what you carry every day.'
     topics = {
+        'backpack': (
+            'What goes in the front pocket?' if has('front pocket') else 'What goes in first?',
+            'Boarding pass or phone in the front pocket? Tell us your airport routine.'
+            if has('front pocket') and has('boarding pass') else
+            'Would you pack this for a morning commute or a weekend away?',
+            'Name the one thing you always need to reach without unpacking.',
+            'Inside the bag' if has('interior pockets|in the sleeves|inside the bag') else 'For your daily commute?',
+            bag_body,
+            'What should we pack for a real fit test? Include the item and its size.',
+            '记录买家问得最多的随身物品与尺寸。下一条用实物装包，拍清能否合上，避免凭外观判断容量。',
+        ),
         'headphones': (
             'Commute or desk day?',
-            'Where would you try these first, on the train or at your desk?',
+            'Shopping for your commute? What would you check first, fit or sound?',
             'What would you want to hear in a real-world listening test?',
-            'Design preview',
-            'A closer look at the design. The visuals show appearance only.',
+            'A closer look at the design',
+            'Compare the shape with the pair you use today. This preview focuses on the design.',
             'Which view would help you decide next, a close-up or a fit check?',
             '把视频第一帧换成商品轮廓，保留原有结尾。收集关于佩戴和试听的问题，另拍实测再回答。',
         ),
@@ -104,16 +128,16 @@ def _creative(name,category,color,market):
             'What colour would you wear with it?' if market.upper() in ('GB','UK','英国','AU','CA')
             else 'What color would you wear with it?',
             'A closer look',
-            'Take a closer look at the silhouette. What would you pair it with?',
+            'Compare the silhouette with a piece you already own before picking your size.',
             'What would help you choose a size, a side view or a try-on?',
             '把开头换成商品全貌，保留原有结尾。记录尺码问题，有实物和授权后再补试穿。',
         ),
         'other': (
             'What caught your eye?',
-            'What is the first detail you noticed?',
+            'What would you check first if you were shopping for one today?',
             'Which detail deserves a close-up next?',
             'Design preview',
-            'Take a closer look at the design before you decide.',
+            'Compare the design with what you use now. Which detail matters most to you?',
             'What would you want to see in a hands-on demo?',
             '把开头换成商品全貌，只改这一个镜头。选一个买家最常问的细节补拍。',
         )
@@ -208,7 +232,7 @@ def write(out:Path, product:dict, trends:dict, market:str, films:dict=None):
     url = _link(product.get('url'))
     source = f'[核对商品页]({url})' if url else '请补充公开商品页后再发布'
     n_images = len(product.get('images') or [])
-    creative = _creative(name,category,color,market)
+    creative = _creative(name,category,color,market,product.get('images') or [])
     date,zone=_local_today(market)
     tt,yt = (_filename(films,key) for key in ('tiktok','youtube'))
     label = _md(name)+(' · '+_md(color) if color and color.casefold() not in name.casefold() else '')
