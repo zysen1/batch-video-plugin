@@ -179,6 +179,18 @@
   min-height: 112px;
   resize: vertical;
 }
+.op-parts {
+  margin: -6px 0 12px;
+  gap: 18px;
+}
+.op-parts button {
+  min-height: 30px;
+}
+@container (max-width:970px) {
+  .op-youtube {
+    display: none;
+  }
+}
 .op-record {
   border-left: 1px solid var(--line);
 }
@@ -347,6 +359,61 @@
     position: relative;
   }
   .op-head .textBtn {
+    font-size: 12px;
+  }
+}
+.op-film {
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--tint);
+  margin-bottom: 12px;
+}
+.op-film-info {
+  flex: 1 1 164px;
+  min-width: 0;
+}
+.op-film-info b {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.op-film-info small {
+  display: block;
+  color: var(--op-secondary);
+}
+.op-film .btn {
+  min-height: 34px;
+  padding: 7px 11px;
+  font-size: 13px;
+}
+.op-bound,
+.op-suggestion {
+  background: var(--op-paper);
+  border-radius: 10px;
+  font-size: 12px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+}
+.op-bound span,
+.op-suggestion span {
+  min-width: 0;
+  flex: 1 1 152px;
+  overflow-wrap: anywhere;
+}
+.op-suggestion span {
+  white-space: pre-line;
+}
+.op-film .op-actions {
+  max-width: 100%;
+}
+@container (max-width:555px) {
+  .op-film .op-actions {
+    justify-content: space-between;
+    width: 100%;
+  }
+  .op-film .textBtn,
+  .op-film .btn {
     font-size: 12px;
   }
 }

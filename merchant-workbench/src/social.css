@@ -10,7 +10,7 @@
 .so-root * {
   box-sizing: border-box;
 }
-.so-root :is(input, select, button) {
+.so-root :is(input, select, button, textarea) {
   font-family: inherit;
 }
 .so-root svg:not(.so-brand) {
@@ -32,7 +32,7 @@
   align-items: center;
   gap: 5px;
 }
-.so-root :is(button, input, select):focus-visible {
+.so-root :is(button, input, select, textarea):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -222,7 +222,7 @@
   min-width: 0;
   margin: 0;
 }
-.so-root :is(input:not([type='checkbox']), select) {
+.so-root :is(input:not([type='checkbox']), select, textarea) {
   display: block;
   margin: 6px 0 0;
   line-height: 20px;
@@ -240,6 +240,24 @@
 }
 .so-root select {
   cursor: pointer;
+}
+.so-root .so-shorts {
+  margin-top: 15px;
+  padding: 12px 14px;
+  background: var(--soft);
+  border-radius: 10px;
+}
+.so-root .so-shorts summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+.so-root .so-shorts textarea {
+  height: auto;
+  margin: 10px 0;
+  resize: vertical;
+}
+.so-root .so-advice .so-buttons {
+  margin-top: 10px;
 }
 .so-root .so-record {
   display: flex;
@@ -403,11 +421,14 @@
     padding: 8px 10px;
   }
 }
-@container (max-width:560px) {
+@container (max-width:640px) {
   .so-root .so-tabs {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     width: 100%;
+  }
+  .so-root .so-youtube-name {
+    display: none;
   }
   .so-root .so-tabs button {
     padding: 9px 1px;
@@ -439,6 +460,12 @@
   }
 }
 @container (max-width:390px) {
+  .so-root .so-tabs {
+    gap: 3px;
+  }
+  .so-root .so-tabs button {
+    font-size: clamp(10px, 3.25cqw, 12px);
+  }
   .so-root .so-box {
     padding: 13px;
   }

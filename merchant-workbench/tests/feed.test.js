@@ -77,3 +77,46 @@ test('Browser timeout and unavailable data never produce simulated records', asy
   assert.equal(report.sources[0].error, '请求超时')
   assert.equal(report.sources[0].ok, false)
 })
+
+test('Radar cannot turn a company, a sports result or a conflict into an automatic visual', () => {
+  for (const title of [
+    'SpaceX restricted Starlink in Ukraine',
+    'SpaceX restricted Starlink in Ukraine | slow motion',
+    'SpaceX launches Starlink for military use',
+    'Gaza rocket launch',
+    'Falcon 9',
+    '冬季赛车 F1',
+    'Formula 1 race weekend',
+    'Formula 1 winter testing',
+    'NASCAR racing',
+    'Racing game',
+    'Baseball training camp',
+    'Drifting apart',
+    'Bungee Cord Battery',
+    'Transition to clean energy',
+  ]) {
+    assert.deepEqual(suggestVisual(title), {visual: '', idea: '', products: [], matched: []}, title)
+  }
+  assert.equal(suggestVisual('F1 car drifting on track').visual, '飞车跃出')
+  assert.equal(suggestVisual('Surfers waiting for a wave').visual, '浪花揭幕')
+  assert.equal(suggestVisual('SpaceX launches new rocket').visual, '航天发射')
+  assert.equal(suggestVisual('Falcon 9 landing').visual, '火箭回收')
+  assert.equal(suggestVisual('Reusable Rockets: China’s Innovative Booster Capture System').visual, '助推器捕获技术')
+})
+
+test('Radar preserves a questionable public headline for checks only and prioritizes actionable shots', async t => {
+  const disputed = 'SpaceX restricted Starlink in Ukraine'
+  const usable = 'Reusable Rockets: China’s Innovative Booster Capture System'
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (new URL(url).hostname !== 'public.api.bsky.app') return videos()
+    return Response.json({trends: [
+      {topic: 'a', displayName: disputed},
+      {topic: 'b', displayName: usable},
+      {topic: 'c', displayName: 'Rocket landing ' + ' '.repeat(2) + 'x'.repeat(320) + ' war'},
+    ]})
+  })
+  const report = await fetchLive('US')
+  assert.deepEqual(report.items.map(i => i.title), [usable, disputed])
+  assert.equal(report.items[1].visual, '')
+  assert.equal(report.items[1].idea, '')
+})

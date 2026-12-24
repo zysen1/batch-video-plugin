@@ -622,8 +622,12 @@
   }
 }
 
+.mast .headerGrid {
+  min-height: 32px;
+  color: var(--accent);
+}
 @media (max-width: 570px) {
-  .headerGrid {
+  .mast .headerGrid svg {
     display: none;
   }
   .mast .saveFlag svg {

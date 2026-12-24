@@ -21,9 +21,9 @@ import {
 } from 'lucide-react'
 import catalog from '../data/channels.json'
 import { markets, locale } from './domain.js'
+import { operationDraft, splitShortsCopy } from './operations.js'
 import './social.css'
 
-const platforms = catalog.channels.filter((c) => ['tiktok', 'x', 'reddit', 'facebook'].includes(c.id))
 const profiles = {
   tiktok: {
     label: '短视频',
@@ -39,6 +39,22 @@ const profiles = {
     ],
     measure: '前两秒留存、完播率、商品点击',
     extra: '如已连接 TikTok One，补充可核验的达人匹配依据。音乐、特效和商业内容披露逐项审核。',
+  },
+  youtube: {
+    label: '频道短视频',
+    formats: ['竖屏演示', '细节特写', '评论答疑'],
+    subjects: [
+      '开头两秒换一种拍法',
+      '一次看懂怎么用',
+      '一个细节的近景',
+      '回应一个选购问题',
+      '同一商品两种用法',
+      '开箱实拍',
+      '本周评论答疑',
+    ],
+    measure: '继续观看的表现、频道资料链接带来的到站会话和可归因订单',
+    extra:
+      '给出 100 字符以内的 Shorts 标题、说明和竖屏镜头。说明和评论中的网址不可点击。仅在已设置频道资料链接时引导访问，否则邀请观众留言。分开报告播放、继续观看和店铺归因数据。',
   },
   x: {
     label: '品牌动态',
@@ -79,6 +95,7 @@ const profiles = {
     extra: '区分自然贴文与广告。未确认的价格、优惠、配送或退换时限请留作待补项。',
   },
 }
+const platforms = catalog.channels.filter((c) => Object.hasOwn(profiles, c.id))
 const zones = {
   US: ['America/New_York', '纽约'],
   GB: ['Europe/London', '伦敦'],
@@ -144,6 +161,11 @@ function ChannelIcon({ id }) {
             fill="white"
           />
         </>
+      ) : id === 'youtube' ? (
+        <>
+          <rect x="0" y="3.5" width="24" height="17" rx="5" fill="#ff0033" />
+          <path d="M10 8.2 16.6 12 10 15.8Z" fill="white" />
+        </>
       ) : id === 'x' ? (
         <>
           <rect width="24" height="24" rx="7" fill="#111" />
@@ -194,7 +216,10 @@ function Account({ channel, account, edit, toast, open, ask }) {
       owner = fields.owner.trim()
     if (!handle || !owner || credential.test(handle + ' ' + owner) || /[\s/:?&=#]/.test(handle))
       return toast('请填写公开账号标识与所属主体，不填写网址或凭据')
-    edit({ handle, owner, checks: account.handle && account.handle !== handle ? [] : done })
+    if (channel.id === 'youtube' && !/^@[\p{L}\p{N}][\p{L}\p{N}\p{M}_.·-]*$/u.test(handle))
+      return toast('请填写 YouTube 频道的公开 @标识，例如 @brand，不填登录邮箱')
+    const changed = account.handle && (account.handle !== handle || account.owner !== owner)
+    edit({ handle, owner, checks: changed ? [] : done })
     setEditing(false)
     toast('已手工登记，实际权限以平台为准')
   }
@@ -219,7 +244,7 @@ function Account({ channel, account, edit, toast, open, ask }) {
             <input
               value={fields.handle}
               maxLength={64}
-              placeholder={channel.id === 'reddit' ? '品牌用户名' : '@品牌账号'}
+              placeholder={channel.id === 'reddit' ? '品牌用户名' : channel.id === 'youtube' ? '@频道标识' : '@品牌账号'}
               onChange={(e) => setFields({ ...fields, handle: e.target.value })}
             />
           </label>
@@ -253,6 +278,11 @@ function Account({ channel, account, edit, toast, open, ask }) {
         <div className="so-record">
           <strong>{str(account.handle)}</strong>
           <span>{str(account.owner)}</span>
+          {channel.id === 'youtube' && (
+            <button className="so-link" onClick={() => open('https://www.youtube.com/@' + encodeURIComponent(str(account.handle).slice(1)))}>
+              核对公开频道 <ExternalLink />
+            </button>
+          )}
         </div>
       )}
       <p className="so-note">
@@ -283,6 +313,7 @@ function Account({ channel, account, edit, toast, open, ask }) {
           <span>{s}</span>
         </label>
       ))}
+      {channel.id === 'youtube' && <p className="so-caption">{channel.rules[0]}</p>}
       <div className="so-buttons">
         <button className="btn" onClick={() => open(channel.signup)}>
           官方开通
@@ -292,6 +323,11 @@ function Account({ channel, account, edit, toast, open, ask }) {
           授权说明
           <ExternalLink />
         </button>
+        {channel.createGuide && (
+          <button className="so-link" onClick={() => open(channel.createGuide)}>
+            创建频道 <ExternalLink />
+          </button>
+        )}
       </div>
       <button
         className="so-link so-guide"
@@ -311,7 +347,39 @@ function Account({ channel, account, edit, toast, open, ask }) {
   )
 }
 
-function Calendar({ channel, market, product, items, edit, create, save, toast, ask }) {
+function ShortsDraft({ product, market, value, edit, copy, addDraft, toast }) {
+  const initial = splitShortsCopy(operationDraft(product, market, 'youtube'))
+  const title = typeof value.title === 'string' ? value.title : initial.title
+  const description = typeof value.description === 'string' ? value.description : initial.description
+  const text = [title.trim(), description.trim()].join('\n\n')
+  const ready = title.trim() && description.trim() && Array.from(title).length <= 100 && !credential.test(text)
+  function change(key, next) {
+    if (credential.test(next)) return toast('请移除登录凭据。草稿只填写公开信息。')
+    edit({ ...value, [key]: next })
+  }
+  return (
+    <details className="so-shorts">
+      <summary>Shorts 发布草稿 · {locale[market]}</summary>
+      <p className="so-caption">首行用商品名或买家关心的问题。发布前请确认频道资料中的链接可用。</p>
+      <label>
+        Shorts 标题 · {Array.from(title).length}/100
+        <input aria-label="Shorts 标题" value={title} maxLength={100} onChange={(e) => change('title', e.target.value)} />
+      </label>
+      <label>
+        Shorts 说明
+        <textarea rows="5" value={description} maxLength={5000} onChange={(e) => change('description', e.target.value)} />
+      </label>
+      <div className="so-buttons">
+        <button className="btn" disabled={!ready} onClick={() => copy(text)}>复制草稿</button>
+        <button className="so-link" disabled={!ready} onClick={() => addDraft(title.trim(), text, 'YouTube Shorts')}>
+          存入我的项目
+        </button>
+      </div>
+    </details>
+  )
+}
+
+function Calendar({ channel, market, product, items, edit, create, save, toast, ask, open, go, children }) {
   const [zone, city] = zones[market]
   const today = dateAt(zone)
   const [start, setStart] = useState(today)
@@ -547,6 +615,7 @@ function Calendar({ channel, market, product, items, edit, create, save, toast, 
       <p className="so-caption">
         每天登记一条主内容。主题留空时采用建议选题。排期仅用于计划，不会自动发布。
       </p>
+      {children}
       {records.length > 0 && (
         <>
           <hr />
@@ -577,6 +646,19 @@ function Calendar({ channel, market, product, items, edit, create, save, toast, 
           {channel.tips.map((t) => (
             <p key={t}>{t}</p>
           ))}
+          {channel.id === 'youtube' && (
+            <div className="so-buttons">
+              <button className="so-link" onClick={() => open(channel.uploadGuide)}>
+                Shorts 上传要求 <ExternalLink />
+              </button>
+              <button className="so-link" onClick={() => open(channel.linksGuide)}>
+                链接规则 <ExternalLink />
+              </button>
+              <button className="so-link" onClick={() => go('measure', {entry: 'youtube'})}>
+                频道追踪与复盘 <ChevronRight />
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </section>
@@ -757,23 +839,25 @@ function VendorReview({ channel, market, value, edit, save, open, ask, toast }) 
   )
 }
 
-export default function Social({ product, market, ask, open, toast, save, state = {}, update, create }) {
-  const [channelId, setChannelId] = useState('tiktok')
+export default function Social({ product, market, ask, open, toast, save, state = {}, update, create, go, copy, addDraft }) {
+  const choice = 'channel_' + product.id + '_' + market
+  const channelId = valid(state[choice], platforms.map((c) => c.id))
   const [review, setReview] = useState(false)
   const channel = platforms.find((c) => c.id === channelId)
   const key = market + '_' + channelId
   const schedule = 'schedule_' + product.id + '_' + key
+  const localDraft = 'draft_' + product.id + '_' + key
   const account = 'account_' + key
   const audit = 'audit_' + key
-  const write = (k, v) => update({ ...state, [k]: v })
+  const write = (k, v) => update((previous) => ({ ...previous, [k]: v }))
   return (
     <div className="so-root">
       <div className="so-nav">
         <div className="so-tabs">
           {platforms.map((c) => (
-            <button key={c.id} aria-pressed={c.id === channelId} onClick={() => setChannelId(c.id)}>
+            <button key={c.id} aria-label={c.name} aria-pressed={c.id === channelId} onClick={() => write(choice, c.id)}>
               <ChannelIcon id={c.id} />
-              <span>{c.name}</span>
+              <span>{c.id === 'youtube' ? <><span className="so-youtube-name">YouTube </span>Shorts</> : c.name}</span>
             </button>
           ))}
         </div>
@@ -824,8 +908,16 @@ export default function Social({ product, market, ask, open, toast, save, state 
             key={schedule}
             items={object(state[schedule])}
             edit={(v) => write(schedule, v)}
-            {...{ channel, product, market, save, ask, toast, create }}
-          />
+            {...{ channel, product, market, save, ask, toast, create, open, go }}
+          >
+            {channelId === 'youtube' && (
+              <ShortsDraft
+                {...{ product, market, copy, addDraft, toast }}
+                value={object(state[localDraft])}
+                edit={(v) => write(localDraft, v)}
+              />
+            )}
+          </Calendar>
           <Account
             key={account}
             account={object(state[account])}

@@ -626,7 +626,7 @@ export async function sceneProduct(p, recipe, setProgress, signal) {
   try {
     styleModel(scene, kind, settings, image)
     const frames = await spin(scene, [0, 6], setProgress, signal)
-    return { name: '3D 转台', src: frames[0], frames, wrap: settings.wrap }
+    return { name: '3D 转台', src: frames[0], frames, wrap: settings.wrap, recipe: settings }
   } finally {
     dispose(scene)
   }
@@ -862,7 +862,7 @@ function ModelEditor({
       ? (wrap
           ? '整圈贴图，使用 --label 和 --wrap，图像中心对准正面，接缝放背面。'
           : '正面标签，使用 --label，保持原图比例，不加 --wrap。') +
-        '使用已有原始标签或模型 GLB 内嵌纹理。未随任务发送图片，缺少时请用户提供，不重复印字。'
+        '只用本次确认附上的包装图或已提供的原稿。若为 WebP 先用本机 FFmpeg 无损转 PNG 并保留透明度。没有收到贴图时请先向我索取，不得把商品照片当贴图，不重复印字。'
       : ''
   function openTask() {
     ask(
@@ -884,6 +884,7 @@ function ModelEditor({
         '交付 Blender 源文件、可独立查看的 GLB 和三张 1600 像素透明底 PNG，分别展示正面、斜侧面与产品细节。',
       ].join('\n'),
       true,
+      print === 'label' ? label : null,
     )
   }
   return (
@@ -1151,6 +1152,8 @@ function ModelEditor({
                         ? '使用纯色与品牌字。'
                         : '如需与工作台标签完全一致，请向用户索取「模型 GLB」导出文件，在 Blender 导入并保留内嵌贴图。当前未直接发送图片或纹理。')) +
                     '请在新的项目子目录交付 .blend、.glb、三视图、旋转序列与 recipe.json。无法运行请明确缺少的环境或权限。',
+                  false,
+                  print === 'label' ? label : null,
                 )
               }
             >

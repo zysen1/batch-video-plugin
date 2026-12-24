@@ -7,6 +7,7 @@ import {
   freshness,
   interests,
   isFresh,
+  manualTopic,
   publicQueries,
   refreshInterval,
   verification,
@@ -34,7 +35,7 @@ test('Visual categories distinguish a launch, a recovery and other scene types i
     ['火箭回收镜头', 'rocket'],
     ['ロケットの回収', 'rocket'],
     ['A car stunt on a closed track', 'drift'],
-    ['Formula 1 race weekend', 'drift'],
+    ['Formula 1 car drifting on a closed circuit', 'drift'],
     ['アクション映画のカー スタント', 'drift'],
     ['Bungy jump with a first-person camera', 'dive'],
     ['バンジージャンプ', 'dive'],
@@ -49,11 +50,76 @@ test('Visual categories distinguish a launch, a recovery and other scene types i
   }
   assert.equal(classify('SpaceX launches a new rocket').category, '航天发射')
   assert.equal(classify('SpaceX catches its booster').category, '火箭回收')
-  assert.notEqual(classify('Apollo 12 moon landing rocket simulation').category, '火箭回收')
+  assert.equal(classify('Apollo 12 moon landing rocket simulation'), null)
+})
+
+test('Launch, booster capture technology and landing are distinct, unverified visual cues', () => {
+  for (const [title, category] of [
+    ['Reusable Rockets: China’s Innovative Booster Capture System', '助推器捕获技术'],
+    ['SpaceX launches 28 Starlink satellites into orbit', '航天发射'],
+    ['Falcon 9 launch caught on camera', '航天发射'],
+    ['SpaceX 火箭发射，镜头捕获罕见一幕', '航天发射'],
+    ['Falcon 9 lifts off from Florida', '航天发射'],
+    ['星舰发射升空', '航天发射'],
+    ['SpaceX booster landing', '火箭回收'],
+  ]) {
+    const match = classify(title)
+    assert.equal(match?.category, category, title)
+    assert.equal(match.scene, 'rocket')
+    const manual = manualTopic(title, 'US')
+    assert.equal(manual.event_at, null)
+    assert.equal(manual.category, match.category)
+  }
+})
+
+test('A trending conflict headline cannot outrank or seed a valid visual, even with stale category data', () => {
+  const source = {
+    ...clip('SpaceX restricted Starlink in Ukraine', 'news', 1000),
+    kind: 'social',
+    source: 'Bluesky',
+    url: 'https://bsky.app/search?q=SpaceX',
+    category: '火箭回收',
+  }
+  const result = collect([report(source, clip('Falcon 9 launch', 'ok'))], 'US', 'all', now)
+  assert.deepEqual(
+    result.items.map((i) => i.id),
+    ['ok'],
+  )
+  assert.equal(manualTopic(source.title, 'US'), null)
+  const prompt = verification('US', 'space', {
+    ...source,
+    published_at: new Date(Date.now() - 60000).toISOString(),
+  })
+  assert.ok(prompt.includes(source.url))
+  assert.match(prompt, /仅供查证/)
+  assert.doesNotMatch(prompt, /火箭回收|虚构转场建议/)
 })
 
 test('Sensitive incidents and unrelated phrases are never used as scene ideas', () => {
   for (const title of [
+    'SpaceX restricted Starlink in Ukraine',
+    'SpaceX launches satellites for military forces',
+    'Rocket landing in Gaza',
+    'Rocket lands in residential area',
+    'Starship launch delayed',
+    'Starship launch window opens next week',
+    'Falcon 9 launch expected tomorrow',
+    'SpaceX launches Starlink Mini',
+    'SpaceX launches new service',
+    'SpaceX lands contract for Falcon 9',
+    'Falcon 9',
+    'Reusable rockets',
+    'Blue Origin returns to the market',
+    'Falcon 9 returns to service',
+    '乌克兰军事冲突中出现火箭发射画面',
+    'ロケットの打ち上げ中止',
+    'Formula 1 race weekend',
+    'NASCAR racing results',
+    'F1 driver switches teams',
+    '越野车新款发布',
+    'F1 赛车比赛精彩瞬间',
+    'Drifting apart',
+    'The team is in free fall',
     'SpaceX launch aborted',
     'Car stunt goes wrong',
     'Fatal car crash',

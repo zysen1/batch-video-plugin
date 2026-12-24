@@ -140,7 +140,7 @@ export function handoff(project, pageTitle) {
       (v) => typeof state.versions?.[v] === 'string' && state.versions[v].trim(),
     )
     const channel =
-      kind === 'ads' && ['Meta', 'TikTok', 'Google'].includes(state.channel) ? state.channel + ' ' : ''
+      kind === 'ads' && ['Meta', 'TikTok', 'Google', 'YouTube Shorts'].includes(state.channel) ? state.channel + ' ' : ''
     if (changed.length) progress.push(`${channel}${label}已修改「${changed.join('」「')}」`)
     else if (channel || options.includes(state.choice)) progress.push(`${channel}${label}选中「${selected}」`)
     if (['ads', 'ugc', 'seo'].includes(kind)) {

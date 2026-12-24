@@ -23,7 +23,7 @@ const SOURCES = {
   reddit: 'Reddit',
   facebook: 'Facebook',
   instagram: 'Instagram',
-  youtube: 'YouTube',
+  youtube: 'YouTube Shorts',
   google: 'Google',
   amazon: 'Amazon',
   email: 'Email',
@@ -422,12 +422,12 @@ function demoRows(base) {
   )
 }
 
-function Fields({ values, change, siteOnly = false }) {
+function Fields({ values, change, siteOnly = false, profile = false }) {
   return (
     <div className="ms-fields">
       <label>
         渠道
-        <select value={values.source} onChange={(e) => change('source', e.target.value)}>
+        <select aria-label="渠道" value={values.source} disabled={profile} onChange={(e) => change('source', e.target.value)}>
           {!Object.hasOwn(SOURCES, values.source) && <option>{values.source}</option>}
           {Object.entries(SOURCES)
             .filter(([k]) => !siteOnly || k !== 'amazon')
@@ -440,7 +440,7 @@ function Fields({ values, change, siteOnly = false }) {
       </label>
       <label>
         流量媒介
-        <select value={values.medium} onChange={(e) => change('medium', e.target.value)}>
+        <select aria-label="流量媒介" value={values.medium} disabled={profile} onChange={(e) => change('medium', e.target.value)}>
           {!Object.hasOwn(MEDIUMS, values.medium) && <option>{values.medium}</option>}
           {Object.entries(MEDIUMS)
             .filter(([k]) => !siteOnly || k !== 'marketplace')
@@ -466,7 +466,7 @@ function Fields({ values, change, siteOnly = false }) {
   )
 }
 
-function Tracking({ settings, set, landing, record, toast, hostCopy, variants, hasRecord }) {
+function Tracking({ settings, set, landing, record, toast, hostCopy, variants, hasRecord, profile }) {
   const result = useRef(null)
   let link = '',
     error = ''
@@ -503,7 +503,12 @@ function Tracking({ settings, set, landing, record, toast, hostCopy, variants, h
           type="url"
         />
       </label>
-      {variants || <Fields values={settings} change={set} siteOnly />}
+      {variants || <Fields values={settings} change={set} siteOnly profile={profile} />}
+      {settings.source === 'youtube' && settings.medium === 'organic_social' && (
+        <small>
+          把链接放在频道资料中。Shorts 说明和评论里的网址不可点击。多条视频共用同一链接时，只能汇总分析频道流量。
+        </small>
+      )}
       <div className="ms-link">
         <input
           aria-label="UTM 链接"
@@ -742,13 +747,15 @@ export default function Measure(props) {
 function Workspace({ product, market, ask, save, toast, copy, state = {}, update, tracking }) {
   const base = identity(product, market)
   const stored = state.rows || []
+  const fromShorts = tracking?.entry === 'youtube'
+  const linkKey = fromShorts ? 'shortsProfileLink' : 'link'
   const incoming = trackingPair(tracking)
   const pair = incoming || trackingPair(state.tracking)
   const [compare, setCompare] = useState(!!incoming)
   const [version, setVersion] = useState('A')
   const [pairLanding, setPairLanding] = useState()
   const [demo, setDemo] = useState(false)
-  const [panel, setPanel] = useState('')
+  const [panel, setPanel] = useState(fromShorts ? 'link' : '')
   const [quick, setQuick] = useState({})
   const [draft, setDraft] = useState({})
   const [editing, setEditing] = useState('')
@@ -774,7 +781,12 @@ function Workspace({ product, market, ask, save, toast, copy, state = {}, update
   const [headline, action] = insight(total, groups, metric, groupBy, base.currency)
   const settings = comparing
     ? variantTags(pair, version)
-    : { ...settingsFor(product, market), ...state.link }
+    : {
+        ...settingsFor(product, market),
+        ...(fromShorts ? { content: 'channel_profile' } : {}),
+        ...state[linkKey],
+        ...(fromShorts ? { source: 'youtube', medium: 'organic_social' } : {}),
+      }
   const landing = comparing ? (pairLanding ?? pair.url) : (settings.landing ?? product.url ?? '')
   const duplicates = preview.length ? mergeRecords(stored, preview).duplicates : 0
   const prefix = (base.sku + '-' + market).replace(/[^\p{L}\p{N}_-]/gu, '-')
@@ -889,6 +901,9 @@ function Workspace({ product, market, ask, save, toast, copy, state = {}, update
           groups.length +
           ' 组。分组和明细可能截取，不能当成全集。',
         '点击率为点击除以曝光，到站转化率为订单除以到站会话。revenue 为已扣退款的净销售额，refunds 是退款单数，不要重复扣除。',
+        ...(rows.some((r) => r.source === 'youtube')
+          ? ['YouTube Shorts 的观看次数和继续观看均不能当作外链点击。共用频道资料链接时，只做频道汇总，不把订单分给单条视频。']
+          : []),
         'roas 只含付费记录的净销售额与广告费之比，不代表利润。costPerOrder 按付费记录计算每单广告费，无法据此推断获客成本。null 表示待回传或分母无效，不能补成 0。',
         '列出样本量、归因和缺失数据的局限。不要把相关性当因果。下一轮只改一个变量，写清主指标、观察窗口、复核条件和需要补录的字段。不要发布或投放。',
         payload,
@@ -1024,6 +1039,7 @@ function Workspace({ product, market, ask, save, toast, copy, state = {}, update
           {panel === 'link' && (
             <Tracking
               settings={settings}
+              profile={fromShorts}
               landing={landing}
               hostCopy={copy}
               variants={
@@ -1043,7 +1059,7 @@ function Workspace({ product, market, ask, save, toast, copy, state = {}, update
                 )
               }
               set={(k, v) =>
-                comparing ? setPairLanding(v) : update({ ...state, link: { ...state.link, [k]: v } })
+                comparing ? setPairLanding(v) : update({ ...state, [linkKey]: { ...state[linkKey], [k]: v } })
               }
               hasRecord={comparing && recorded(version)}
               record={() => edit(comparing ? recorded(version) : null, { fromLink: true })}
@@ -1081,6 +1097,11 @@ function Workspace({ product, market, ask, save, toast, copy, state = {}, update
                   />
                 </label>
               </div>
+              {draft.source === 'youtube' && (
+                <small>
+                  观看次数不能代替曝光或站外点击。按店铺追踪报表填到站和归因订单，缺失项留空。
+                </small>
+              )}
               <div className="ms-fields">
                 {Object.entries(METRICS).map(([k, name]) => {
                   const money = ['spend', 'revenue'].includes(k)

@@ -25,6 +25,33 @@
       ]
     },
     {
+      "id": "youtube",
+      "name": "YouTube Shorts",
+      "signup": "https://www.youtube.com/channel_switcher",
+      "console": "https://studio.youtube.com/",
+      "docs": "https://support.google.com/youtube/answer/9481328?co=GENIE.Platform%3DDesktop&hl=zh-Hans",
+      "policy": "https://support.google.com/youtube/answer/11585688?hl=zh-Hans",
+      "api": "https://developers.google.com/youtube/data/reference/rest/v3/videos/insert",
+      "createGuide": "https://support.google.com/youtube/answer/1646861?hl=zh-Hans",
+      "uploadGuide": "https://support.google.com/youtube/answer/12779649?hl=zh-Hans",
+      "linksGuide": "https://support.google.com/youtube/answer/13748639?hl=zh-Hans",
+      "steps": [
+        "品牌负责人登录 YouTube，选择或创建频道，核对名称和 @标识。",
+        "在 YouTube Studio 的设置中打开权限，按职责邀请团队成员。",
+        "确认运营者能切到正确频道，检查上传权限和频道资料链接。"
+      ],
+      "tips": [
+        "用竖屏或方形视频，最长 3 分钟。在 Studio 上传后检查受众、版权和可见性。",
+        "Shorts 说明和评论里的网址不可点击。先设置频道资料链接，再引导观众访问。",
+        "比较同期继续观看的表现，到站与订单以带追踪参数的店铺报表为准。"
+      ],
+      "risk": "YouTube 禁止买卖或转让 @标识。取得频道操作权限不代表取得频道所有权。",
+      "rules": [
+        "代运营可邀请编辑者（受限）上传和发布，不开放收入数据。仅查看报表可用查看者（受限）。",
+        "服务结束时在频道权限中移除访问，不交接 Google 账号密码。"
+      ]
+    },
+    {
       "id": "x",
       "name": "X",
       "signup": "https://x.com/signup",

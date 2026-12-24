@@ -5,7 +5,7 @@ import React from 'react'
 import {renderToStaticMarkup} from 'react-dom/server'
 
 const server = await createServer({
-  configFile:false, appType:'custom', server:{middlewareMode:true, watch:null, hmr:false},
+  configFile:false, appType:'custom', server:{middlewareMode:true, watch:null, hmr:false, ws:false},
   optimizeDeps:{noDiscovery:true}
 })
 const {default:Measure, aggregate, buildTrackingUrl, normalizeRecord, parseMetrics, metricsCSV, mergeRecords,
@@ -74,6 +74,26 @@ test('Pair reports use same-period rows from one source, medium and campaign onl
   assert.match(complete,/dive_b 录得 7 笔订单/)
   assert.doesNotMatch(complete,/third_asset|unrelated|Reddit/)
   assert.deepEqual(parseMetrics(metricsCSV([a,b]),base),[a,b])
+})
+
+test('Shorts profile links keep organic channel attribution separate from previous tracking and paid reports', () => {
+  const state = {
+    link:{source:'facebook', campaign:'old_manual', content:'old_test'},
+    tracking,
+    shortsProfileLink:{landing:'https://shop.example/products/bottle?variant=91'}
+  }
+  const home = render(state,{entry:'youtube'})
+  assert.match(home,/YouTube Shorts/)
+  assert.match(home,/utm_source=youtube&amp;utm_medium=organic_social/)
+  assert.match(home,/utm_content=channel_profile/)
+  assert.match(home,/variant=91/)
+  assert.match(home,/频道资料/)
+  assert.doesNotMatch(home,/old_manual|old_test|录入 A 版/)
+  const rows = [normalizeRecord({...first, source:'youtube', medium:'organic_social',
+    impressions:'',clicks:'',spend:'',content:'channel_profile'},base)]
+  assert.equal(aggregate(rows).ctr,null)
+  assert.equal(aggregate(rows).roas,null)
+  assert.deepEqual(parseMetrics(metricsCSV(rows),base),rows)
 })
 
 test('Manual entry stays available without a handoff, including a previously saved pair', () => {

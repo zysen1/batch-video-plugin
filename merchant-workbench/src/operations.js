@@ -11,12 +11,22 @@ export const locations = {
 
 export const channels = { ...platforms, shopify: 'Shopify', amazon: 'Amazon' }
 
-const cycle = ['tiktok', 'shopify', 'x', 'reddit', 'amazon', 'facebook', 'tiktok']
+const cycle = ['tiktok', 'shopify', 'x', 'reddit', 'amazon', 'facebook', 'youtube']
 const tasks = {
+  youtube: {
+    title: '发布一条 YouTube Shorts',
+    time: '19:30',
+    checks: [
+      '预览画幅、字幕和封面，核实画面与音乐授权',
+      '核对标题、简介和频道主页入口，确认受众及商业披露设置',
+    ],
+    next: '在 YouTube Studio 看观众从哪里划走。下一条只改开头，再对比新增订阅。',
+    tool: ['cut', '做短片'],
+  },
   tiktok: {
     title: '发一条产品演示短片',
     time: '19:30',
-    checks: ['检查竖屏成片、字幕和音乐授权', '核对商品入口与商业内容披露'],
+    checks: ['检查成片画幅、字幕和音乐授权', '核对商品入口与商业内容披露'],
     next: '记下观众在哪个镜头离开，下次只换开头两秒。',
     tool: ['cut', '做短片'],
   },
@@ -66,20 +76,26 @@ const tasks = {
 
 const prompts = {
   EN: [
-    (name) =>
-      `I sell ${name} and want to improve the product page. What’s one thing you wish sellers would show in a photo before you buy?`,
+    (name, film) =>
+      film
+        ? `I sell ${name}. What detail would you like to see more clearly in this short video before buying?`
+        : `I sell ${name} and want to improve the product page. What’s one thing you wish sellers would show in a photo before you buy?`,
     'What else would you like to see up close? Tell us in the comments.',
     '[product name]',
   ],
   DE: [
-    (name) =>
-      `Ich verkaufe ${name} und möchte die Produktseite verbessern. Welches Detail würdet ihr vor dem Kauf gern auf einem Foto sehen?`,
+    (name, film) =>
+      film
+        ? `Ich verkaufe ${name}. Welches Detail würdet ihr vor dem Kauf in diesem kurzen Video gern genauer sehen?`
+        : `Ich verkaufe ${name} und möchte die Produktseite verbessern. Welches Detail würdet ihr vor dem Kauf gern auf einem Foto sehen?`,
     'Welches Detail möchtet ihr aus der Nähe sehen? Schreibt es uns in die Kommentare.',
     '[Produktname]',
   ],
   JP: [
-    (name) =>
-      `「${name}」の販売担当です。商品ページを改善したいと考えています。購入前に写真で確認しておきたい点を教えていただけますか？`,
+    (name, film) =>
+      film
+        ? `「${name}」の販売担当です。購入前に、この短い動画でもっと詳しく見たい部分はありますか？`
+        : `「${name}」の販売担当です。商品ページを改善したいと考えています。購入前に写真で確認しておきたい点を教えていただけますか？`,
     'もっと近くで見たいところはありますか？ コメントで教えてください。',
     '[商品名]',
   ],
@@ -144,7 +160,9 @@ function publicProduct(product, market) {
     .filter(
       (f) =>
         localName(f, market) &&
-        !/(?:成本|利润|原価|仕入|cost|profit|margin|COGS|lieferant|kosten|gewinn|https?:|@|[$£€¥￥])/iu.test(f),
+        !/(?:成本|利润|原価|仕入|cost|profit|margin|COGS|lieferant|kosten|gewinn|https?:|@|[$£€¥￥])/iu.test(
+          f,
+        ),
     )
     .join('\n')
   return {
@@ -162,9 +180,44 @@ function localName(value, market) {
   )
 }
 
-export function operationDraft(product, market, channel, selectedCopy = '', alternate = false) {
+// The editable copy stays one string for older projects, the clipboard,
+// and the calendar. Its first line is the Shorts title.
+export function splitShortsCopy(copy) {
+  const [title, ...body] = text(copy).split(/\r\n?|\n/)
+  return { title: title.trim(), description: body.join('\n').trim() }
+}
+
+const shortsLine = (value) => {
+  const line = text(value).replace(/\s+/gu, ' ').trim()
+  return /https?:|www\.|@|[<>]|\b[\w-]+\.[a-z]{2,}\b/iu.test(line) ? '' : line
+}
+function shortsDraft(p, market, film) {
+  const [angle, question, cta] = {
+    DE: ['im Detail', 'Welches Detail möchtest du als Nächstes sehen?', 'Besuche unser Kanalprofil.'],
+    JP: ['をクローズアップ', '次はどの部分を見たいですか？', 'チャンネルのプロフィールをご覧ください。'],
+  }[market] || ['up close', 'What would you like to see up close next?', 'Visit our channel profile.']
+  const name = [shortsLine(p.brand), shortsLine(p.enName) || (prompts[market] || prompts.EN)[2]]
+    .filter(Boolean).join(' ')
+  const title = name + (market === 'JP' ? '' : ' ') + angle
+  const facts = p.facts.split('\n').map(shortsLine).filter(Boolean).slice(0, 2)
+  const details = [name, ...facts].join(' · ')
+  const draft = [Array.from(title).slice(0, 100).join(''), details + '\n' + question, cta].join('\n\n')
+  return film ? shortsFilmCopy(film, draft) : draft
+}
+
+function shortsFilmCopy(film, draft) {
+  const { title, description } = splitShortsCopy(draft)
+  const parts = [shortsLine(film.hook), shortsLine(film.label)].filter(Boolean)
+  const heading = [...new Set(parts)].join(' | ') || title
+  // A caption rendered on screen may say “see link below”. Use the channel
+  // profile CTA from the localized draft instead of promising a clickable URL.
+  return [Array.from(heading).slice(0, 100).join(''), description].join('\n\n')
+}
+
+export function operationDraft(product, market, channel, selectedCopy = '', alternate = false, film = null) {
   const p = publicProduct(product, market)
   const [question, followUp] = prompts[market] || prompts.EN
+  if (channel === 'youtube') return shortsDraft(p, market, film)
   if (channel === 'shopify' || channel === 'amazon') {
     const listing = getStoreCopy(p, market, channel)
     const body =
@@ -175,7 +228,7 @@ export function operationDraft(product, market, channel, selectedCopy = '', alte
           : listing.description
     return [listing.title, body].filter(Boolean).join('\n\n')
   }
-  if (channel === 'reddit') return question(p.enName)
+  if (channel === 'reddit') return question(p.enName, film)
   if (channel === 'tiktok' && !alternate && text(selectedCopy).trim()) return selectedCopy.trim()
   const angle = channel === 'x' ? '细节' : channel === 'facebook' || alternate ? '顾虑' : '场景'
   const draft = compose(p, market, 'ads', angle).text
@@ -184,6 +237,7 @@ export function operationDraft(product, market, channel, selectedCopy = '', alte
 }
 
 export function metricNames(channel) {
+  if (channel === 'youtube') return ['播放量', '点赞数', '新增订阅']
   if (channel === 'reddit') return ['浏览量', '有效回复']
   if (channel === 'shopify') return ['商品页访问', '加购访问', '下单访问']
   if (channel === 'amazon') return ['商品页访问', '订单数']
@@ -194,6 +248,45 @@ export function weekStart(state, day) {
   if (!validDate(state?.start)) return day
   const distance = (Date.parse(day) - Date.parse(state.start)) / dayMs
   return shiftDay(day, -(((distance % 7) + 7) % 7))
+}
+
+// Only the file reference travels with a plan. A blob or an absolute path
+// would stop working on another machine and must not appear in a calendar.
+function filmReference(film) {
+  const filename = text(film?.filename)
+    .split(/[\\/]/)
+    .pop()
+    .replace(/[\u0000-\u001f]/g, '')
+    .trim()
+  return filename ? { filename, madeAt: text(film.madeAt) } : null
+}
+
+export function filmSlot(days, film, selected, now = Date.now()) {
+  const ref = filmReference(film)
+  if (!ref || !Object.hasOwn(platforms, film.channel)) return null
+  const slots = days.filter((day) => day.channel === film.channel)
+  const bound = slots.find((day) => day.film?.filename === ref.filename && day.film.madeAt === ref.madeAt)
+  if (bound) return { day: bound, bound: true }
+  const open = slots.filter((day) => !day.film && !day.done && !day.link && day.at > now)
+  return { day: open.find((day) => day.date === selected) || open[0], bound: false }
+}
+
+export function filmCopy(film, day) {
+  if (film.channel === 'youtube')
+    return shortsFilmCopy(film, day?.copy || operationDraft({ enName: film.label }, 'US', 'youtube'))
+  const parts = [film.hook, film.label, film.cta].map((s) => text(s).trim()).filter(Boolean)
+  return [...new Set(parts)].join('\n')
+}
+
+export function bindFilm(state, start, day, film, selectedCopy = '', now = Date.now()) {
+  const slot = filmSlot([day], film, day.date, now)
+  if (!slot?.day || slot.bound) return state
+  const edited = typeof state?.entries?.[day.date]?.[day.channel]?.copy === 'string'
+  const ad = day.channel === 'tiktok' && !day.alternate && text(selectedCopy).trim()
+  // Reddit uses the localized video question unless the merchant has already edited it.
+  const fields = { film: filmReference(film), filmChecks: [] }
+  if (day.channel !== 'reddit') fields.copy = edited || ad ? day.copy : filmCopy(film, day) || day.copy
+  return editDay(state, start, day, fields)
 }
 
 export function planWeek(
@@ -207,8 +300,12 @@ export function planWeek(
   return cycle.map((fallback, i) => {
     const date = shiftDay(start, i)
     const record = state?.entries?.[date]
-    const channel = Object.hasOwn(channels, text(record?.channel)) ? record.channel : fallback
+    // Older weeks ended with a second TikTok. Keep its saved edits if the
+    // record predates explicit channel selections. Only untouched slots change.
+    const prior = i === 6 && record?.tiktok && !record.youtube ? 'tiktok' : fallback
+    const channel = Object.hasOwn(channels, text(record?.channel)) ? record.channel : prior
     const saved = record?.[channel]
+    const film = drafts && Object.hasOwn(platforms, channel) ? filmReference(saved?.film) : null
     const alternate = i === 6 && channel === 'tiktok'
     const task = tasks[alternate ? 'secondVideo' : channel]
     const time = typeof saved?.time === 'string' ? saved.time : task.time
@@ -217,9 +314,11 @@ export function planWeek(
       ? ''
       : typeof saved?.copy === 'string'
         ? saved.copy
-        : operationDraft(product, market, channel, selectedCopy, alternate)
+        : operationDraft(product, market, channel, selectedCopy, alternate, film)
     return {
       ...task,
+      film,
+      ...(film && channel !== 'youtube' && { title: channel === 'reddit' ? '用短片征求社区反馈' : '发布商品短片' }),
       date,
       channel,
       time,
@@ -229,7 +328,10 @@ export function planWeek(
       at: instant(market, date, time),
       done: saved?.done === true,
       link: drafts ? publicLink(saved?.link) : '',
-      checks: task.checks.map((label, n) => ({ label, checked: saved?.checks?.[n] === true })),
+      checks: (film && !['reddit','youtube'].includes(channel) ? tasks.tiktok : task).checks.map((label, n) => ({
+        label,
+        checked: (film ? saved?.filmChecks : saved?.checks)?.[n] === true,
+      })),
     }
   })
 }
@@ -240,7 +342,12 @@ export function editDay(previous, start, day, patch) {
   const entries = previous?.entries || {}
   const old = entries[day.date] || {}
   const channel = patch.channel || day.channel
-  const saved = { ...old[channel], ...patch }
+  // The photo checklist may already be ticked. It cannot certify video rights.
+  const fields =
+    day.film && channel === day.channel && Array.isArray(patch.checks)
+      ? { ...patch, filmChecks: patch.checks, checks: old[channel]?.checks }
+      : patch
+  const saved = { ...old[channel], ...fields }
   delete saved.channel
   if (
     channel === day.channel &&
@@ -277,6 +384,14 @@ export function review(day) {
   if (views == null) return { ...result, next: '补上' + metricNames(channel)[0] + '，再看这次表现。' }
   if (!views) return { ...result, next: '先检查页面或帖子是否公开，再核对平台数据是否已更新。' }
   const rates = []
+  if (channel === 'youtube') {
+    if (actions != null) rates.push('点赞率 ' + pct(actions, views))
+    if (orders != null) rates.push('订阅转化率 ' + pct(orders, views))
+    result.summary = rates.join(' · ')
+    if (orders == null) result.next = '在 YouTube Studio 核对这条短片带来的新增订阅。'
+    else if (!orders) result.next = '检查频道主页能否看清商品信息，片尾给出关注频道的具体理由。'
+    return result
+  }
   if (actions != null) {
     if (social) rates.push('点击率 ' + pct(actions, views))
     if (store) rates.push('加购率 ' + pct(actions, views))
@@ -311,6 +426,7 @@ const csvField = (value) => {
 }
 
 export function operationsCSV(product, market, days) {
+  const withFilm = days.some((day) => day.film)
   const header = [
     '商品',
     'SKU',
@@ -332,6 +448,7 @@ export function operationsCSV(product, market, days) {
     '数值三',
     '复盘',
     '下一步',
+    ...(withFilm ? ['成片文件名'] : []),
   ]
   const rows = days.map((day) => {
     const result = review(day)
@@ -352,6 +469,7 @@ export function operationsCSV(product, market, days) {
       ...[0, 1, 2].flatMap((i) => [fields[i], day.metrics[i]]),
       result.summary,
       result.next,
+      ...(withFilm ? [day.film?.filename] : []),
     ]
   })
   return '\ufeff' + [header, ...rows].map((row) => row.map(csvField).join(',')).join('\r\n') + '\r\n'
@@ -395,6 +513,7 @@ export function operationsICS(product, market, days, now = Date.now()) {
     if (day.done) continue
     if (day.at == null) throw new RangeError(day.date + ' 当地时间无效，请换一个时间')
     const notes = [
+      ...(day.film ? ['成片文件名  ' + day.film.filename] : []),
       ...day.checks.map((c) => (c.checked ? '✓ ' : '☐ ') + c.label),
       '',
       '文案草稿',

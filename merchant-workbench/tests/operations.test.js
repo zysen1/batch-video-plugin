@@ -15,6 +15,7 @@ import {
   publicLink,
   review,
   shiftDay,
+  splitShortsCopy,
   weekStart,
 } from '../src/operations.js'
 
@@ -67,6 +68,58 @@ test('Only the operator’s public details can appear in automatic drafts', () =
   }
   assert.match(operationDraft({ ...product, enName: '' }, 'DE', 'amazon'), /\[Produktname\]/)
   assert.match(operationDraft(product, 'US', 'reddit'), /I sell Lamp/)
+})
+
+test('Shorts separates title and description and omits unverified links from the channel CTA', () => {
+  const product = {
+    ...demo,
+    id: 'shorts',
+    enName: 'Desk Lamp',
+    facts: '16 cm\nwww.example.org/lamp\ncost $18\ncontact@example.org\nshop.example.org/buy',
+    url: 'https://example.org/lamp',
+  }
+  const copy = operationDraft(product, 'US', 'youtube', 'Unrelated TikTok post')
+  const { title, description } = splitShortsCopy(copy)
+  assert.match(title, /Desk Lamp/)
+  assert.match(description, /16 cm/)
+  assert.match(description, /channel profile/)
+  assert.doesNotMatch(copy, /example|http|cost|TikTok/)
+  assert.equal(copy, [title, description].join('\n\n'))
+  assert.deepEqual(splitShortsCopy(' Title\r\n\r\n Line 1\r\nLine 2 '), {
+    title: 'Title',
+    description: 'Line 1\nLine 2',
+  })
+  assert.deepEqual(splitShortsCopy('\nOnly description'), { title: '', description: 'Only description' })
+  const long = operationDraft({ ...product, enName: '🔆'.repeat(150) }, 'US', 'youtube')
+  assert.equal(Array.from(splitShortsCopy(long).title).length, 100)
+})
+
+test('Saved day seven TikTok work and new Shorts drafts stay independent after a reload', () => {
+  const old = {
+    copy: 'Second take',
+    time: '15:12',
+    checks: [true, false],
+    metrics: ['5', '0', ''],
+    done: true,
+  }
+  const date = fresh[6].date
+  for (const channel of [undefined, 'tiktok']) {
+    const state = { start: first, entries: { [date]: { channel, tiktok: old } } }
+    const legacy = week(state)[6]
+    assert.equal(legacy.alternate, true)
+    assert.equal(legacy.copy, old.copy)
+    assert.equal(legacy.channel, 'tiktok')
+    const migrated = editDay(state, first, legacy, { channel: 'youtube' })
+    const shorts = week(migrated)[6]
+    assert.equal(shorts.channel, 'youtube')
+    assert.equal(shorts.done, false)
+    assert.notEqual(shorts.copy, legacy.copy)
+    assert.deepEqual(shorts.metrics, ['', '', ''])
+    const draft = editDay(migrated, first, shorts, { copy: 'My Shorts title\n\nMy description' })
+    const restored = editDay(draft, first, shorts, { channel: 'tiktok' })
+    assert.deepEqual(week(JSON.parse(JSON.stringify(restored)))[6], legacy)
+    assert.equal(planWeek(demo, 'US', state, '', '2027-01-04')[6].channel, 'youtube')
+  }
 })
 
 test('Publishing slots use market dates and reject missing local times while choosing the first repeated time', () => {
@@ -156,6 +209,11 @@ test('Individual reviews distinguish zero and missing fields and use each channe
   assert.match(stats('shopify', '120', '5', '0').next, /结账/)
   assert.equal(stats('amazon', '50', '5').summary, '每百次访问 10 单')
   assert.equal(stats('reddit', '50', '0').summary, '有效回复 0 条')
+  assert.deepEqual(metricNames('youtube'), ['播放量', '点赞数', '新增订阅'])
+  assert.equal(stats('youtube', '100', '10', '2').summary, '点赞率 10% · 订阅转化率 2%')
+  assert.equal(stats('youtube', '100', '', '2').summary, '订阅转化率 2%')
+  assert.match(stats('youtube', '100', '0', '0').next, /频道主页/)
+  assert.equal(stats('youtube', '0', '3', '1').invalid, true)
   assert.equal(stats('reddit', '0', '2').invalid, true)
   assert.equal(stats('x', '1.2', '1', '').invalid, true)
   assert.equal(stats('shopify', '100', '120', '5').invalid, true)

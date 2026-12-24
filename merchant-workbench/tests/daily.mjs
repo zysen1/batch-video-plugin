@@ -168,13 +168,29 @@ try {
     ['reddit', '浏览量', '有效回复', null, /有效回复 10 条/],
     ['amazon', '商品页访问', '订单数', null, /每百次访问 10 单/],
     ['facebook', '曝光量', '链接点击', '归因订单', /点击率 10%/],
-    ['tiktok', '播放量', '链接点击', '归因订单', /点击率 10%/],
+    ['youtube', '播放量', '点赞数', '新增订阅', /点赞率 10% · 订阅转化率 2%/],
   ]
   for (const [i, [channel, first, second, third, match]] of expected.entries()) {
     await selectDay(i)
     assert.equal(await value('运营平台'), channel)
     assert.ok((await text()).trim().length > 0)
-    if (i === 6) assert.notEqual(await text(), caption)
+    if (i === 6) {
+      const copy = await text()
+      assert.notEqual(copy, caption)
+      assert.match(copy, /channel profile/)
+      assert.doesNotMatch(copy, /https?:/)
+      const [title, ...body] = copy.split('\n')
+      await click('复制标题')
+      assert.equal(await page.evaluate(() => window.testClipboard), title)
+      await click('复制简介')
+      assert.equal(await page.evaluate(() => window.testClipboard), body.join('\n').trim())
+      await click('复制文案')
+      assert.equal(await page.evaluate(() => window.testClipboard), copy)
+      await set('运营文案', 'A longer custom title\n\nSee our channel profile.')
+      await click('复制标题')
+      assert.equal(await page.evaluate(() => window.testClipboard), 'A longer custom title')
+      await set('运营文案', copy)
+    }
     if (i === 3) assert.doesNotMatch(await text(), /https?:/)
     if (i === 1 || i === 4) {
       const itemURL = 'https://example.org/shop/' + channel
@@ -210,9 +226,12 @@ try {
   assert.equal(csv.match(/America\/New_York/g).length, 7)
   assert.ok(csv.includes('已完成') && csv.includes('待办') && csv.includes('16:45'))
   assert.match(csv, /加购率 10% · 下单率 2%/)
+  assert.match(csv, /YouTube Shorts/)
+  assert.match(csv, /点赞率 10% · 订阅转化率 2%/)
   const ics = await download('待办日历 ICS', '.ics')
   assert.equal(ics.match(/^BEGIN:VEVENT$/gm)?.length, 6)
   assert.ok(!ics.includes('better grip'))
+  assert.match(ics.replaceAll('\r\n ', ''), /YouTube Shorts/)
   assert.match(ics, /DTSTART:\d{8}T\d{6}Z/)
   for (const line of ics.split('\r\n')) assert.ok(Buffer.byteLength(line) <= 75)
   await click('撤销完成')
@@ -225,7 +244,7 @@ try {
   assert.ok(await button('待办日历 ICS').isDisabled())
   await click('撤销完成')
   await click('回今天')
-  console.log('Passed weekly calendar, 6 channels, records, editing, handoff, clipboard, download and reload')
+  console.log('Passed weekly calendar, 7 channels, records, editing, handoff, clipboard, download and reload')
 
   for (const [market, city] of [
     ['DE', '柏林'],

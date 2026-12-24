@@ -106,6 +106,15 @@ try {
   const market = page.getByLabel('切换市场', { exact: true })
   const script = page.getByLabel('可编辑分镜')
   const loaded = async () => page.locator('.live-strip[aria-busy=false]').waitFor()
+  async function refresh(nextMode, expected) {
+    mode = nextMode
+    const start = calls.length
+    await click('刷新热点')
+    // React sets busy in an effect. The previous result can still be idle
+    // after the click, and a fast refresh can skip the visible busy state.
+    await page.locator('.live-strip[aria-busy=false]').filter({ hasText: expected }).waitFor()
+    assert.ok(calls.slice(start).some((url) => new URL(url).hostname === 'api.dailymotion.com'))
+  }
   async function home() {
     await page.getByRole('button', { name: '返回首页', exact: true }).click()
     await loaded()
@@ -193,9 +202,7 @@ try {
   assert.doesNotMatch(await script.inputValue(), /自带镜头甲/)
   await home()
 
-  mode = 'empty'
-  await click('刷新热点')
-  await loaded()
+  await refresh('empty', /近 72 小时暂无匹配/)
   assert.match(await strip.innerText(), /近 72 小时暂无匹配/)
   await click('粘贴热点')
   await field.fill('飞车漂移')
@@ -203,9 +210,7 @@ try {
   await click('返回公开线索')
   console.log('PASS manual controls, source-free scripts, independent edits and stale-feed fallback')
 
-  mode = 'active'
-  await click('刷新热点')
-  await loaded()
+  await refresh('active', /Dailymotion/)
   await widths()
   assert.match(await strip.innerText(), /Dailymotion/)
   assert.match(await strip.innerText(), /视频发布/)

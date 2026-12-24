@@ -117,7 +117,7 @@ const servicesUI = [
     '获客',
     '找达人 红人 达人精灵 卖家精灵 亚马逊 竞品 调研 tiktok amazon 选品 差评 独立站',
   ],
-  ['paid', Megaphone, 'purple', '获客', '广告投放 Meta Facebook Google tiktok for business TikTok Ads'],
+  ['paid', Megaphone, 'purple', '获客', '广告投放 Meta Facebook Google tiktok for business TikTok Ads YouTube Shorts'],
   ['tiktokShop', ShoppingBag, 'red', '转化', 'tiktok shop 美区小店 寄样 上架 挂车 直播'],
   ['geo', Globe2, 'green', '获客', 'SEO GEO AI 搜索 抓取 google 网站 优化'],
   ['support', MessagesSquare, 'red', '复购', '客服 拒付 争议 售后 申诉 物流 退款'],
@@ -148,7 +148,7 @@ const extra = [
     CalendarDays,
     'green',
     '复购',
-    '社媒 发帖 日历 周计划 CSV TikTok Facebook 归因',
+    '社媒 发帖 日历 周计划 CSV TikTok Facebook YouTube Shorts 归因',
   ],
 
   [
@@ -168,7 +168,7 @@ const extra = [
     UsersRound,
     'blue',
     '复购',
-    '买号 注册 账号 账户 采购 购买 TikTok Reddit X Facebook 发布 发帖',
+    '买号 注册 账号 账户 采购 购买 TikTok Reddit X Facebook YouTube Shorts 发布 发帖',
   ],
   [
     'measure',
@@ -406,9 +406,9 @@ export function Week({ product, market, state, update, save, openTask, go, ask, 
   )
 }
 
-const channelOptions = ['TikTok', 'Meta', 'Google']
+const channelOptions = ['TikTok', 'Meta', 'Google', 'YouTube Shorts']
 const copyBrief = {
-  ads: '写三版可以直接用于所选渠道的广告。各自围绕一个真实的购买理由，标明标题、正文、行动提示和要验证的假设。三版保持同一优惠和落地页。Google 版本按搜索广告结构，TikTok 版本给前三秒画面，Meta 版本给配图建议。',
+  ads: '写三版可以直接用于所选渠道的广告。各自围绕一个真实的购买理由，标明标题、正文、行动提示和要验证的假设。三版保持同一优惠和落地页。Google 版本按搜索广告结构，TikTok 版本给前三秒画面，Meta 版本给配图建议。YouTube Shorts 版本提供前两秒画面、标题和简介，引导查看频道主页，避免在简介中承诺可点击的链接。',
   creator:
     '给一条像真人写的合作私信和一页可直接发给创作者的拍摄要求。仅用已提供的达人信息，不假装看过作品。分开写寄样和付费方案，未确认的素材使用许可要单独询问。',
   email: '写邮件标题、预览行、正文、按钮文案，另列适用人群、触发和排除条件及退订检查。不虚构优惠或截止时间。',

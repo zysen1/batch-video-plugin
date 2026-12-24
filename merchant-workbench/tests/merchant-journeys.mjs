@@ -190,11 +190,11 @@ try {
     await click('保存登记')
     assert.equal(await steps.first().isChecked(), false)
     await narrow('社媒账号')
-    for (const name of ['TikTok', 'X', 'Reddit', 'Facebook']) {
+    for (const name of ['TikTok', 'YouTube Shorts', 'X', 'Reddit', 'Facebook']) {
       await click(name)
       if (name !== 'TikTok') {
         assert.equal(await input('公开账号标识'), '')
-        await fill('公开账号标识', 'test-' + name)
+        await fill('公开账号标识', name === 'YouTube Shorts' ? '@brand-shorts' : 'test-' + name)
         await fill('归属企业或团队', 'Brand OPS')
         await click('登记账号')
       }
@@ -202,6 +202,23 @@ try {
       await mocked('官方开通')
       await mocked('授权说明')
       await mocked('进入 ' + name + ' 后台')
+      if (name === 'YouTube Shorts') {
+        assert.equal(await mocked('官方开通'), 'https://www.youtube.com/channel_switcher')
+        assert.equal(await mocked('核对公开频道'), 'https://www.youtube.com/@brand-shorts')
+        assert.equal(await mocked('进入 YouTube Shorts 后台'), 'https://studio.youtube.com/')
+        assert.match(await mocked('授权说明'), /youtube\/answer\/9481328/)
+        assert.match(await mocked('Shorts 上传要求'), /youtube\/answer\/12779649/)
+        assert.match(await mocked('链接规则'), /youtube\/answer\/13748639/)
+        await $('.so-shorts summary').click()
+        assert.ok(await input('Shorts 标题'))
+        assert.ok(await input('Shorts 说明'))
+        await fill('Shorts 标题', 'A closer look at our bottle')
+        await fill('Shorts 说明', 'See our channel profile for more.')
+        await click('复制草稿')
+        assert.equal(await copied(), 'A closer look at our bottle\n\nSee our channel profile for more.')
+        await click('存入我的项目')
+        await narrow('Shorts 草稿')
+      }
       const account = await brief('请豆包核对开户条件')
       assert.ok(account.includes(name) && account.includes('不代注册'))
       await fill('当地时间', '')
@@ -283,6 +300,27 @@ try {
     assert.equal(await input('内容主题'), '')
     assert.equal(await input('公开账号标识'), '')
     await market('US')
+    await has(/Detail X/, '.so-rows')
+    await click('YouTube Shorts')
+    await restored()
+    await has(/@brand-shorts/, '.so-account')
+    assert.equal(await input('内容主题'), 'Detail YouTube Shorts')
+    await $('.so-shorts summary').click()
+    assert.equal(await input('Shorts 标题'), 'A closer look at our bottle')
+    await click('频道追踪与复盘')
+    assert.equal(await input('渠道'), 'youtube')
+    await fill('独立站商品页', 'https://shop.example.org/p/bottle')
+    const profile = new URL(await input('UTM 链接'))
+    assert.equal(profile.searchParams.get('utm_source'), 'youtube')
+    assert.equal(profile.searchParams.get('utm_content'), 'channel_profile')
+    await click('录入此版本')
+    assert.equal(await input('渠道'), 'youtube')
+    await has(/观看次数不能代替曝光/)
+    await tool('社媒运营')
+    await click('做分镜')
+    assert.equal(await input('发布渠道'), 'youtube')
+    await tool('社媒运营')
+    await click('TikTok')
     assert.equal(await input('内容主题'), 'Detail TikTok')
     await click('做分镜')
     assert.equal(await input('发布渠道'), 'tiktok')
@@ -555,7 +593,7 @@ try {
     ]) {
       await tool(name)
       const choices = $('.mk-service .mk-choices button')
-      assert.equal(await choices.count(), 3)
+      assert.equal(await choices.count(), ['找同类商品和达人', '规划广告投放'].includes(name) ? 4 : 3)
       const note = 'Only internal QA ' + name
       await fill('补充业务信息', note)
       for (const button of await choices.all()) {
@@ -576,7 +614,7 @@ try {
     await click('退换货')
     assert.ok(await input('营销文案'))
     assert.match(await brief('让豆包精修'), /不得编造物流、退款状态/)
-    console.log('PASS all 18 seller-assistance choices, six destinations and buyer refund drafts')
+    console.log('PASS all 20 seller-assistance choices, six destinations and buyer refund drafts')
   }
 
   async function schedule() {
