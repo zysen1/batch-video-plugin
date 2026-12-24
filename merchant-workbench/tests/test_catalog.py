@@ -257,6 +257,66 @@ class CatalogTests(unittest.TestCase):
                 catalog.discover(BASE + '?variant=3', out)
             self.assertEqual(fetch.call_count, 1)
 
+    def test_choose_matching_size_and_color_and_skip_accessories_before_fetch(self):
+        product = {
+            '@type': 'ProductGroup', 'name': 'Metro Frame',
+            'additionalProperty': [{'name': 'Product dimensions', 'value': ['41 x 21 x 36 cm']}],
+            'hasVariant': [
+                {'size': 'S', 'color': 'Blue', 'image': '/small.png'},
+                {'size': {'name': 'M'}, 'color': 'Blue', 'sku': 123, 'image': [
+                    {'url': '/front.png', 'caption': 'Metro Frame M in blue, front view'},
+                    {'url': '/kit.png', 'caption': 'Metro Frame M with extra wheels and grip attached'},
+                    {'url': '/mixed.png', 'caption': 'Detail of Metro Frame M and Metro Frame L'},
+                    {'url': '/wrong.png', 'caption': 'Metro Frame in yellow'},
+                    {'url': '/shared.png', 'caption': 'Metro Frame M/L'},
+                    {'url': '/extra.png', 'caption': 'Optional strap sold separately'},
+                    {'url': '/side.png', 'caption': 'Side view of Metro Frame M and rear panel'},
+                    {'url': '/usage.png', 'caption': 'Metro Frame mounted on a car'},
+                    {'url': '/action.png', 'caption': 'Kneeling person operating Metro Frame'},
+                    {'url': '/switch.png', 'caption': 'Hand pressing the red switch'},
+                ]},
+                {'size': 'M', 'color': 'Yellow', 'image': '/other.png'},
+            ],
+        }
+        html = '<script type="application/ld+json">' + json.dumps(product) + '</script>'
+        def fake(url, hosts, image, limit):
+            if not image:
+                return url, html.encode(), 'text/html'
+            return url, png(sum(url.encode()) % 256), 'image/png'
+        with tempfile.TemporaryDirectory() as out, patch.object(catalog, 'fetch', side_effect=fake) as get:
+            p = catalog.discover(BASE + '?color=blue&size=M', out)
+            self.assertEqual((p['color'], p['size'], p['item_no'], p['dimensions']),
+                             ('Blue', 'M', '123', '41 x 21 x 36 cm'))
+            self.assertEqual(get.call_count, 6)
+            self.assertEqual([(r['role'], r['view']) for r in p['images']], [
+                ('product', 'front'), ('product', 'side'), ('detail', 'usage'),
+                ('scene', 'lifestyle'), ('detail', 'closeup')])
+        with self.assertRaises(ValueError):
+            catalog.gallery(parse(html), BASE + '?color=blue&size=L')
+
+    def test_exclude_mixed_siblings_but_allow_kit_itself_as_a_product(self):
+        self.assertTrue(catalog.same_item('Field Stand M', '', 'Front view of Field Stand M'))
+        self.assertFalse(catalog.same_item('Field Stand M', '', 'Field Stand L next to Field Stand M'))
+        self.assertFalse(catalog.same_item('Field Stand', '', 'Field Stand plus optional headrest kit'))
+        self.assertTrue(catalog.same_item('Headrest Kit', '', 'Headrest kit, front view'))
+        self.assertEqual(catalog.size_suffix('Field Stand XL'), 'XL')
+        self.assertEqual(catalog.size_suffix('Field Stand MK2'), '')
+        self.assertEqual(catalog.role('/sample.jpg', 'Person securing the frame in a garage'), 'scene')
+        self.assertEqual(catalog.role('/sample.jpg', 'A pet sitting by a window'), 'scene')
+        self.assertEqual(catalog.role('/sample.jpg', 'A worker loads an open compartment'), 'scene')
+        self.assertEqual(catalog.role('/sample.jpg', 'An arm attached to a white bicycle'), 'detail')
+        self.assertEqual(catalog.role('/sample.jpg', 'Full product with frame and clamp'), 'product')
+
+    def test_lifestyle_and_details_retain_space_in_large_gallery(self):
+        cover = ('/cover.jpg', 'Front view')
+        scene = ('/scene.jpg', 'Person using the controls')
+        detail = ('/close.jpg', 'Hands adjusting a dial')
+        rows = [cover] + [('/%s.jpg' % i, 'Side view') for i in range(25)] + [scene, detail]
+        candidates = catalog.prioritize(rows)[:catalog.MAX_IMAGES]
+        self.assertEqual(candidates[0], cover)
+        self.assertIn(scene, candidates)
+        self.assertIn(detail, candidates)
+
     def test_unconfirmed_gallery_and_separate_variant_records(self):
         html = '<h1>Bag</h1><div class="gallery"><img src="/a.jpg"></div>'
         with self.assertRaises(ValueError):

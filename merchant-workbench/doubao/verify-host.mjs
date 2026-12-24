@@ -8,7 +8,7 @@ import { dirname, join, resolve, extname, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const dir = dirname(fileURLToPath(import.meta.url))
-const web = join(dir, 'merchant-workbench/com.doubao/workbench/web')
+const web = join(dir, '../native-build')
 const testApp = process.argv.includes('--app')
 const hostOrigin = 'https://host.test'
 const appOrigin = 'https://marketing.test'
@@ -178,7 +178,7 @@ try {
     assert.ok(mp4.includes(Buffer.from('mp4a'))&&mp4.includes(Buffer.from('avc1')))
     await button('安排发布')
     await frame.getByLabel('运营平台').waitFor()
-    console.log('PASS  packaged homepage / MCP handshake / images / widths / storyboard / confirmed task / CSV / ad copy / host project save & restore / real 3D shot, playback, MP4 export and scheduling')
+    console.log('PASS  optional studio / MCP handshake / images / widths / storyboard / confirmed task / CSV / ad copy / host project save & restore / real 3D shot, playback, MP4 export and scheduling')
   } else {
     await frame.waitForFunction(()=>window.marketingHost)
     assert.equal(await frame.evaluate(()=>window.theme),'light')

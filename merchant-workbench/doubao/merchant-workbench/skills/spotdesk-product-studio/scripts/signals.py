@@ -55,7 +55,43 @@ NOUNS = ('coffee maker','coffee grinder','travel mug','water bottle','tumbler',
          'camping tent','camping lantern','tote bag','sling bag','crossbody bag',
          'cycling helmet','sunglasses','smartwatch','camera lens','tripod','earbuds',
          'fleece jacket','windbreaker','rain jacket','summer dress','linen shirt',
-         'hoodie','sweater','laptop backpack','travel backpack','daypack')
+         'hoodie','sweater','laptop backpack','travel backpack','daypack',
+         'dog travel','bike trailer','bicycle trailer','bike rack','bicycle rack',
+         'pet carrier','pet stroller','cat carrier','dog harness','dog leash',
+         'pet feeder','dog bed','bird feeder','ski rack','roof box','car seat',
+         'bike bag','bicycle bag','bike lights','cycling gloves','hiking boots',
+         'camping chair','camping stove','sleeping bag','hiking poles','kayak',
+         'espresso machine','blender','stand mixer','robot vacuum','projector',
+         'action camera','digital camera','portable speaker','gaming headset')
+
+PET_TRIP = ('dog travel|traveling with dogs|travelling with dogs|dog-friendly trips|'
+            'traveling with pets|road trips with dogs|pet travel')
+RIDE = 'bike travel|cycling trips|cycle touring|bike touring|biking trails|bikepacking'
+OUTING = {
+    'dog travel': PET_TRIP, 'pet carrier': PET_TRIP, 'pet stroller': PET_TRIP,
+    'cat carrier': 'traveling with cats|pet travel',
+    **{n:RIDE for n in ('bike trailer','bike rack','bicycle trailer','bicycle rack',
+                       'bike bag','bicycle bag','cycling helmet','cycling gloves')},
+    **{n:'camping tips|winter camping|camping checklist' for n in
+       ('camping tent','camping lantern','camping chair','camping stove','sleeping bag')},
+}
+
+
+def product_hint(product):
+    """Resolve a generic noun locally even when the title is just a model code."""
+    from collections import Counter
+    name = product.get('name','')
+    if product.get('category') != 'other':
+        return _topic(name)
+    labels = [i['alt'] for i in product.get('images',[]) if
+              isinstance(i,dict) and isinstance(i.get('alt'),str)][:16]
+    votes = Counter(_topic(x) for x in labels)
+    votes.pop('',None)
+    term = _topic(name) or (votes.most_common(1)[0][0] if votes and max(votes.values())>=2 else '')
+    if term in ('bike trailer','bicycle trailer','pet carrier','pet stroller') and sum(
+            bool(re.search(r'\b(?:dog|puppy)s?\b',x,re.I)) for x in labels)>=2:
+        return 'dog travel'
+    return term
 
 
 def _topic(keyword):
@@ -102,6 +138,11 @@ def _idea(category, title, topic='', market=''):
             return 5,'WHAT TO PACK?','以随身物品清单开场，用实拍图呈现包型和能核实的结构。'
         if PACKING.search(title):
             return 3,'PACKING LIST','标题涉及行李整理，提问观众最先收哪件物品。不引用媒体推荐或具体容量。'
+    elif topic in OUTING and any(re.search(r'\b'+term.replace('-',r'[- ]')+r'\b',title,re.I)
+                                 for term in OUTING[topic].split('|')):
+        if 'pet travel' in OUTING[topic]:
+            return 5,'TRAVEL TOGETHER','从带宠物出行切入，先看实拍使用场景，再看出行装备。不要推断承重、适用体型或交通规则。'
+        return 4,'WEEKEND TRIP','从周末出行切入，用实拍展示出行装备的细节，避免把报道中的体验当成产品实测。'
     elif topic and re.search(r'\b'+topic.replace('-',r'.')+r's?\b',title,re.I):
         return 8,'IN THE DETAILS','标题与商品类别相符。使用有图为证的细节，不把报道中别款商品的卖点套用到本款。'
     elif category == 'garment':
@@ -132,6 +173,8 @@ def _sources(category, market, topic=''):
     queries = [local] if local else list(QUERIES[category])
     if topic and not local:
         queries.insert(0,topic)
+        if topic in OUTING and category=='other' and lang=='en':
+            queries.append(OUTING[topic])
     for index, terms in enumerate(queries):
         q = '('+' OR '.join('"'+term+'"' for term in terms.split('|'))+') when:3d'
         args = dict(q=q,hl=f'en-{market}' if lang=='en' else lang,gl=market,ceid=f'{market}:{lang}')

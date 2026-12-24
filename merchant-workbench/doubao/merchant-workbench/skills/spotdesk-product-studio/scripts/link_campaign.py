@@ -114,7 +114,7 @@ def run(url, market, folder, tools, *, images=None, name='', color=''):
     print('1/5 核实商品和来源',flush=True)
     p=catalog.discover(url,folder,images=images,name=name,color=color)
     print('2/5 '+p['name']+' · '+str(len(p['images']))+' 张图，查证近 72 小时选题',flush=True)
-    trends=signals.collect(p['category'],market,keyword=p['name'])
+    trends=signals.collect(p['category'],market,keyword=signals.product_hint(p))
     save(folder/'trends.json',trends)
     issues=[]
     try:
@@ -154,9 +154,15 @@ def main(tools=None):
         if sys.platform=='win32':
             return subprocess.call(['powershell.exe','-NoProfile','-File',str(HERE/'start.ps1'),*sys.argv[1:]])
         raise RuntimeError('请选择 macOS 或 Windows 本地运行')
-    ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--url',required=True)
-    ap.add_argument('--market',choices=['US','GB','DE','JP'],default='US')
+    ap=argparse.ArgumentParser(description=__doc__,allow_abbrev=False)
+    source=ap.add_mutually_exclusive_group(required=True)
+    source.add_argument('--url')
+    source.add_argument('--revise',type=Path,help='从完整的本地成片目录续改')
+    ap.add_argument('--channel',choices=['tiktok','youtube'])
+    ap.add_argument('--hook',help='替换选中频道的开场及标题')
+    ap.add_argument('--cta',help='替换选中频道的收尾及简介引导语')
+    ap.add_argument('--start-date',help='七天计划首日 YYYY-MM-DD')
+    ap.add_argument('--market',choices=['US','GB','DE','JP'])
     ap.add_argument('--out',type=Path,required=True)
     ap.add_argument('--image',action='append')
     ap.add_argument('--name',default='')
@@ -164,7 +170,19 @@ def main(tools=None):
     ap.add_argument('--photos-only',action='store_true')
     args=ap.parse_args()
     try:
-        return 0 if run(args.url,args.market,args.out.expanduser(),tools,images=args.image,
+        if args.revise is not None:
+            if args.market or args.image or args.name or args.color or args.photos_only:
+                ap.error('续改使用原商品和市场，不接受新图、商品或市场参数。')
+            if __package__:
+                from . import revise
+            else:
+                import revise
+            revise.run(args.revise,args.out,args.channel,tools,hook=args.hook,cta=args.cta,
+                       start_date=args.start_date)
+            return 0
+        if any(x is not None for x in (args.channel,args.hook,args.cta,args.start_date)):
+            ap.error('修改字幕或排期时请用 --revise 指定旧项目。')
+        return 0 if run(args.url,args.market or 'US',args.out.expanduser(),tools,images=args.image,
                         name=args.name,color=args.color) else 2
     except Exception as exc:
         print('未完成本轮制作。'+str(exc)[:450],file=sys.stderr)

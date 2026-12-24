@@ -8,6 +8,8 @@ metadata:
 
 # 账号与渠道运营
 
+已有本对话商品成片，要求改开头、收尾或用这版重排七天时，先交由本工作台 spotdesk-product-studio 的 --revise 处理，复用最近一次成功目录。直接交付修改后的本地 MP4 或运营日历，保留原片。
+
 先确定平台、目标市场、业务主体、品牌管理员、意图以及代运营或采购对象。阅读[渠道资料](./references/channels.json)中对应条目。核对 checkedAt 和当前市场官方 policy，标明网页是否可读及更新时间。无法复核的结论注明待核验。
 
 1. 开户与交接。分别提供 signup、console 和 docs 入口，列出品牌管理员、运营和外包可执行的最小权限，以及如何回收。TikTok 通过 Business Center，X 使用 Delegate，Facebook 以公共主页任务权限协作，Reddit 先核对 Pro 资格及社区规则。

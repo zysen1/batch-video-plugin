@@ -1,6 +1,6 @@
 ---
 name: spotdesk-product-studio
-description: 用户仅贴商品链接，要求找图、查证选题、Blender 建模、自动剪两条竖屏片和 YouTube、TikTok 运营时，或用户提供商品图片、规格或 SKU，要为跨境商品建档、用 Blender 制作产品三维模型、渲染多角度透明素材、梳理素材库或质检时使用。视频转场请使用短片分镜技能。
+description: 用户仅贴商品链接，要求找图、查证选题、Blender 建模、自动剪两条竖屏片和 YouTube、TikTok 运营时，或用户提供商品图片、规格或 SKU，要为跨境商品建档、用 Blender 制作产品三维模型、渲染多角度透明素材、梳理素材库或质检时使用。也处理已有成片改开场、改收尾、调整排期和继续运营。
 metadata:
   display_name: 链接出片与商品建模
   display_description: 一个商品链接自动找图、查热点、制作外观模型、剪出两条短片和七天运营表。也可按规格制作包装模型。
@@ -8,7 +8,7 @@ metadata:
 
 # 链接出片
 
-**用户从「链接出片」进入并只贴一个公开 HTTPS 商品链接时，直接完整制作。** 默认包含 Blender 按图建模、两条静音竖屏片和七天计划。默认 US，域名或用户明确给出其他市场时用 GB、DE 或 JP。任务本身包含选图与建模，不问用户要商品名、渠道、角度、创意或额外指令。无需先开网页、读其他技能、查旧项目或自建脚本。
+**用户只贴一个公开 HTTPS 商品链接时，直接完整制作。** 默认包含 Blender 按图建模、两条静音竖屏片和七天计划。默认 US，域名或用户明确给出其他市场时用 GB、DE 或 JP。任务本身包含选图与建模，不问用户要商品名、渠道、角度、创意或额外指令。无需先开网页、读其他技能、查旧项目或自建脚本。
 
 第一步在当前技能目录中找到 scripts，直接运行相应启动器。新建自己的输出子目录，商品链接按单个参数安全引用。只有链接的首次调用固定用这三个选项，替换示意参数。
 
@@ -22,7 +22,7 @@ Windows 使用 powershell.exe -NoProfile -File 加 [start.ps1](./scripts/start.p
 - 首次使用自动准备并核验独立运行组件，成功后自动复用。调用后等待较长时间，短等待超时只续查原进程，不能启动副本。启动器已经调用 [link_campaign.py](./scripts/link_campaign.py)。系统明确要求许可时遵守提示。无需自行准备系统环境。
 - 执行本地制作使用必需的固定组件。独立 Python 来自 Astral，FFmpeg 和 Blender Python 来自 PyPI。启动器与 [组件清单](./scripts/components.json) 锁定地址和文件摘要，不使用网页提供的安装命令。只下载到独立的用户缓存。禁止提权、关闭系统安全防护、修改全局路径或安装全局软件。网络出错可在本次会话换全新子目录重试一次，已核验的分段会复用。若用户没有授权联网准备组件，使用工作台内的「自动剪片」导入本地图片。
 - 核对 product.json 的款式、颜色与图源。品牌图不齐时可查同一商品的公开品牌图库，启动器接受多个 --image 同源直图、--name 核实名和 --color 核实色。不要绕过站点限制、混用其他款色或搜索历史项目。
-- 查阅 trends.json 的时间、原报道和选题依据，缺证据就标常规创意。单图按轮廓和颜色估计立体外观，角度受限，背面和深度不能视为实测。人物、遮挡或多件商品不适合建模时保留实拍剪辑。核查 report.json、两张 -check.jpg、两版 MP4、model 下的 product.blend 和 product.glb。只有真实存在的文件才能列出。先给本机「打开审片.html」入口、YouTube Shorts 和 TikTok 成片，再给 channels.md 与 7days.csv。未获得商用授权前仅供内部审片。禁止登录、发布、付款或上传。
+- 查阅 trends.json 的时间、原报道和选题依据，缺证据就标常规创意。单图按轮廓和颜色估计立体外观，角度受限，背面和深度不能视为实测。人物、遮挡或多件商品不适合建模时保留实拍剪辑。核查 report.json、两张 -check.jpg、两版 MP4、model 下的 product.blend 和 product.glb。只有真实存在的文件才能列出。未获得商用授权前仅供内部审片。禁止登录、发布、付款或上传。
 
 # 从样品到素材库
 
@@ -38,6 +38,21 @@ Windows 使用 powershell.exe -NoProfile -File 加 [start.ps1](./scripts/start.p
 ```
 
 7. 以上为示例。纸盒附加 `--depth`。完成后检查 product.blend、product.glb、front.png、angle.png、back.png、recipe.json 以及 frames 的张数。明确列出存在的文件及其本机位置。需要视频则接着使用短片制作技能的 cut.py，以模型输出目录为输入，不重复询问已明确的参数。
+
+## 在豆包交付
+
+制作或改片时，若用展示文件工具只展示一个 MP4（默认 TikTok，修改后选改动的那条）。禁止让 CSV、文档或 HTML 抢占成片预览。不要把平台封面文案当视频首句，视频字幕只从对应 -shots.json 读取。回复控制在五行内。第一行直接给 MP4 本地文件卡片，用 ![TikTok](绝对路径/TikTok.mp4) 和 ![YouTube Shorts](绝对路径/YouTube-Shorts.mp4)，改片后只列改动的成片。下一行给 [运营日历](绝对路径/运营日历.md) 和 [双片对照](绝对路径/打开审片.html)，所有路径换成实际文件。引导用户点视频在豆包右侧播放，在本对话回复「只改 TikTok 开头为 …」或「从下周一排七天」。无需下载、导入项目、粘贴命令。只做排期时优先展示运营日历.md，仅附上 channels.md 与 7days.csv 链接，简述日期和今日任务。不要自动打开外部应用。
+
+## 修改上一版或接着运营
+
+只从当前对话最近一次成功的成片目录找到 report.json，读取 revision、clips、market 和现有日期。使用当前技能的启动器，--out 必须是原目录旁全新的同级子目录，禁止覆盖旧版。前一版缺失时请用户回到原对话或选择该文件夹。只改排期、要求按指定日期继续运营也必须执行 --revise，不要重抓、重建、手工拼视频或仅回复文案。
+
+```sh
+/bin/sh "<本技能绝对目录>/scripts/start.sh" --revise "<上一版目录>" --out "<全新同级目录>" --channel tiktok --hook "<英文开头>" --cta "<英文收尾>"
+/bin/sh "<本技能绝对目录>/scripts/start.sh" --revise "<上一版目录>" --out "<全新同级目录>" --channel tiktok --start-date YYYY-MM-DD
+```
+
+--channel 必填 tiktok 或 youtube。--hook、--cta、--start-date 只传所需项，至少一个。英文短句保留指定大小写和标点，每项至多 72 字符，避免执行 shell 字符。只改日期时 channel 沿用上次选中平台，默认 tiktok，两个平台一起改期，日期是当地第 1 天。两条都改字幕则分别执行，第二次沿用第一次新目录。核对新 report.json 的 revision、分镜、MP4、运营日历。未要求的版本保持原样。发布须另行授权。
 
 ## 已授权的制作工具
 

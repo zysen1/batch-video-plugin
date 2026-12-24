@@ -227,6 +227,17 @@ def main():
         return 0
     info={'platform':TARGET,'python':platform.python_version(),'private':True,
           'interpreter':'downloaded' if os.environ.pop('SPOTDESK_FIRST',None)=='1' else 'cached'}
+    if any(arg=='--revise' or arg.startswith('--revise=') for arg in sys.argv[1:]):
+        # Revisions never call prepare(), discover(), or Blender. A date-only
+        # change does not even need a cached copy of FFmpeg.
+        import link_campaign
+        ff=None
+        if ready('base'):
+            folder=layer('base')/'imageio_ffmpeg'/'binaries'
+            ff=next((str(path) for path in folder.glob('ffmpeg-*')
+                     if path.is_file() and not path.is_symlink() and layer('base') in path.resolve().parents),None)
+        info.update(encoder='cached' if ff else 'skipped',blender='skipped')
+        return link_campaign.main(tools=(ff,None,info))
     if '--url' in sys.argv:
         import catalog
         if sys.argv.index('--url')+1>=len(sys.argv):raise ValueError('需要商品页链接')

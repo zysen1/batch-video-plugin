@@ -6,6 +6,11 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+if __package__:
+    from .channels import visual_story
+else:
+    from channels import visual_story
+
 FPS = 24
 BASE = """[Script Info]
 ScriptType: v4.00+
@@ -47,6 +52,11 @@ FEATURES = {
         (r'buttons?|controls?','The controls','Which control do you use the most?'),
     ],
     'common': [
+        (r'hitch arm|rear axle|coupling','The bike connection','Check compatibility with your axle.'),
+        (r'mesh panels?|mesh windows?','Mesh detail','Take a look at the side panel.'),
+        (r'folded|folding|collapsed','The fold','Compare it with your storage space.'),
+        (r'tow arm|drawbar','The tow arm','Check the full length before storing.'),
+        (r'wheel|wheels','Wheel detail','Where would you roll it first?'),
         (r'back view|rear view|from behind|back panel','From the back','See the other side.'),
         (r'side view|side profile','Side profile','See the shape from another angle.'),
         (r'stitching|seam detail','The stitching','Zoom in on the finish.'),
@@ -74,6 +84,16 @@ def capacity(product):
         return ''
     match=re.search(r'\b(\d{1,3}(?:[.,]\d+)?)\s*(?:L|liter[s]?|litre[s]?)\b',clean(product.get('name'),180),re.I)
     return match[1]+'L' if match else ''
+
+
+def wide_subject(item):
+    return bool(re.search(r'\b(?:tow arm|hitch arm|drawbar|extended handle|handlebar|wheels?|paddle|ski poles?|bike trailer|bicycle)\b',
+                          clean(item.get('alt'),360),re.I))
+
+
+def lifestyle(item):
+    return bool(re.search(r'\b(?:kneeling|crouching|cyclist|step out|riding|sitting|on sandy ground|forest clearing|walking|carrying|person|people)\b',
+                          clean(item.get('alt'),360),re.I))
 
 
 def clock(t):
@@ -126,27 +146,43 @@ def plan(product,model,yt,angle):
     if not pics:
         raise RuntimeError('请先提供至少一张可用的商品图。')
     kind=product.get('category','other')
-    products=[i for i in pics if i.get('role')=='product']
+    story=visual_story(pics) if kind=='other' else kind
+    products=[i for i in pics if i.get('role')=='product' and not lifestyle(i)]
     main=(products or pics)[0]
     worn=[i for i in pics if i.get('role')=='model']
     scenes=[i for i in pics if i.get('role')=='scene']
     close=[i for i in pics if i.get('role')=='detail']
+    if kind=='other':
+        scenes+= [i for i in pics if lifestyle(i) and i not in scenes+worn]
+        close=[i for i in pics if i not in scenes+worn+[main] and
+               (i.get('role')=='detail' or (feature(i,kind)[0] and i.get('role')=='product'))]
     # Prefer visually different details, not two near-identical views of one feature.
     close.sort(key=lambda i:(not bool(feature(i,kind)[0]),-min(i.get('width',0),i.get('height',0))))
+    if story=='pet_trailer':
+        close.sort(key=lambda i: not re.search(r'\b(?:rear axle|coupling|hand attaching)\b',i.get('alt',''),re.I))
+        scenes.sort(key=lambda i: not re.search(r'\bdog sitting\b',i.get('alt',''),re.I))
     unique={}
     for i in close:
         unique.setdefault(feature(i,kind)[0] or i['file'],i)
     close=list(unique.values())
+    if story=='pet_trailer':
+        prefer='The bike connection' if yt else 'Mesh detail'
+        close.sort(key=lambda i:feature(i,kind)[0]!=prefer)
     if kind=='backpack' and yt:
         close.sort(key=lambda i:feature(i,kind)[0] not in ('Laptop storage','Inside the bag'))
     elif angle and kind=='backpack' and re.search('TRIP|TRAVEL|PACKING',angle,re.I):
         close.sort(key=lambda i:feature(i,kind)[0] not in ('Boarding pass','On a suitcase'))
     size=capacity(product)
     opening,final,question={
+        'pet_trailer':('A ride for two?', 'Bring your co-pilot?', 'Check the fit for your pet and bike.'),
+        'pet':('Out together?', 'Where to next?', 'What size would you want to see?'),
+        'bike':('Next ride?', 'Will it fit your bike?', 'Check your setup before ordering.'),
+        'wheel':('Ready to roll?', 'Which route first?', 'Check the width before you order.'),
+        'fold':('Short on space?', 'Where would it fit?', 'Compare the folded dimensions.'),
         'backpack':('A day in '+size+'?' if size else 'A one-bag day?', 'What goes in first?', 'What do you carry every day?'),
         'garment':('How does it sit?' if worn else 'How to style it?', 'Your next look?', 'Check the cut before picking a size.'),
         'headphones':('Train or desk?', 'Where would you listen?', 'What matters most on your commute?'),
-    }.get(kind,('Worth a closer look?', 'Your pick?', 'What would you want to see next?'))
+    }.get(story,('Worth a closer look?', 'Your pick?', 'What would you want to see next?'))
     if yt and angle:
         opening=angle.capitalize()
     cover=((scenes+worn) if yt else (scenes[::-1]+worn)) or [main]
@@ -163,13 +199,15 @@ def plan(product,model,yt,angle):
     left=take((([main]+close) if yt else close+[main])+products)
     if left:
         title,caption=feature(left,kind) if left!=main else ('','')
-        subject = size+' capacity' if size else 'The silhouette' if kind=='garment' else 'The design'
+        subject = size+' capacity' if size else {'garment':'The silhouette','pet_trailer':'The trailer',
+            'pet':'A closer look','fold':'The full shape','bike':'The setup','wheel':'Side profile'}.get(story,'The design')
         photo(left,38 if yt else 27,title or subject,caption)
     right=take((close+[main] if yt else [main]+close)+products)
     if right:
         title,caption=feature(right,kind) if right!=main else ('','')
-        photo(right,39 if yt else 28,title or (angle.capitalize() if angle and not yt else 'The shape'),caption)
-    if len(shots)==1:
+        photo(right,39 if yt else 28,title or (angle.capitalize() if angle and not yt else
+              'The trailer' if story=='pet_trailer' else 'The shape'),caption)
+    if len(shots)==1 and not wide_subject(main):
         photo(main,38 if yt else 29,'Up close',question,1.4)
     if model:
         shots.append((None,48,'In motion','3D STUDY',1))
@@ -182,7 +220,10 @@ def plan(product,model,yt,angle):
     if alt:
         title,caption=feature(alt,kind)
         if alt in scenes or alt in worn:
-            title={'backpack':'On the move','garment':'The fit','headphones':'In use'}.get(kind,'In use')
+            title={'backpack':'On the move','garment':'The fit','headphones':'In use',
+                   'pet_trailer':'Together outside','pet':'Out together','bike':'On the move'}.get(story,'In use')
+            if kind=='other':
+                caption=''
         photo(alt,44 if yt else 33,title or 'Another view',caption or ('How would you style it?' if kind=='garment' and alt in worn else ''))
     photo(main,56 if yt else 46,final,'Visit our channel profile' if yt else question)
     return shots
@@ -203,7 +244,7 @@ def palette(p):
     return colors.get(kind,colors['other'])
 
 
-def graphic(t,end,shot,index,total,p,yt):
+def graphic(t,end,shot,index,total,p,yt,*,exact=False):
     item,length,headline,tag,zoom=shot
     dark,paper,accent=palette(p)
     spin=item is None
@@ -246,7 +287,7 @@ def graphic(t,end,shot,index,total,p,yt):
     tone=clean(p.get('color'),28)
     if tone.startswith('#'):
         tone=''
-    title=headline if yt else headline.upper()
+    title=headline if yt or exact else headline.upper()
     # Compact headlines sit on the image; studio cuts get a distinct top lockup.
     y=828 if immersive else 126
     title_size=91 if yt else 113
@@ -257,10 +298,21 @@ def graphic(t,end,shot,index,total,p,yt):
         upper+=line(t,end,rf'\pos({x},806)\p1'+color(accent),rect(72,7),2)
     elif not first and not finish:
         upper+=line(t,end,rf'\pos({x},107)\p1'+color(ink),rect(54,6),2)
-    upper+=label(t,end,title,x,y,title_size,ink,14,not yt)
+    if exact and units(title)>15 and ' ' in title:
+        # Keep longer approved lines legible in the same title-safe area.
+        cut=min((i for i,c in enumerate(title) if c==' '),
+                key=lambda i:abs(units(title[:i])-units(title[i+1:])))
+        lines=(title[:cut],title[cut+1:])
+        sz=min(51,int(566/max(units(line_) for line_ in lines)))
+        for j,text in enumerate(lines):
+            upper+=label(t,end,text,x,y+j*54,sz,ink,10,not yt)
+    else:
+        upper+=label(t,end,title,x,y,title_size,ink,14,not yt)
     if first or finish or spin:
         sub=name
         small=tag if finish else (tone if not spin and tone.lower() not in name.lower() else '')
+        if exact and finish and small==headline:
+            small=''
     else:
         sub=tag or (name if headline!=name else tone)
         small=''
@@ -301,7 +353,7 @@ def inspect(ffmpeg,path):
     return {'_mode':'photo'}
 
 
-def compose(ffmpeg,folder,p,yt,model,trends):
+def compose(ffmpeg,folder,p,yt,model,trends,*,previous=None):
     folder=Path(folder).resolve()
     output='YouTube-Shorts' if yt else 'TikTok'
     ideas=[r for r in (trends or {}).get('items',[]) if isinstance(r,dict) and
@@ -310,7 +362,18 @@ def compose(ffmpeg,folder,p,yt,model,trends):
     angle=ideas[0]['angle'] if ideas else ''
     frames_dir=folder/'model'/'frames'
     model=bool(model and all((frames_dir/f'{i:04d}.png').is_file() for i in range(1,25)))
-    shots=plan(p,model,yt,angle)
+    if previous is None:
+        shots=plan(p,model,yt,angle)
+    else:
+        # A revision follows the saved shot list, even when today's automatic
+        # shot planner would select different photos or a different opening.
+        photos={item['file']:item for item in p['images']}
+        shots=[]
+        for entry in previous:
+            item=None if entry['source']=='model/frames/%04d.png' else photos[entry['source']]
+            zoom=entry.get('zoom',1.4 if entry['headline']=='Up close' else 1)
+            shots.append((item,round((entry['end']-entry['start'])*FPS),
+                          entry['headline'],entry['shot'],zoom))
     total=sum(i[1] for i in shots)
     frames=0
     inputs,filters,timeline=[],[],[]
@@ -328,8 +391,14 @@ def compose(ffmpeg,folder,p,yt,model,trends):
                 if source not in appearances:
                     appearances[source]=inspect(ffmpeg,path)
                 item={**item,**appearances[source]}
+                if wide_subject(item) and item['_mode']!='cutout':
+                    # Keep wheel, handle and extension endpoints visible at both edges.
+                    dark=item['_mode']=='photo'
+                    item.update(_mode='wide',_flat=item.get('_flat') or palette(p)[0 if dark else 1],
+                                _dark=dark or item.get('_dark',False))
                 shot=(item,n,title,tag,zoom)
-            bg,lower,upper=graphic(start,stop,shot,i,len(shots),p,yt)
+            exact=bool(previous and (previous[i].get('hook') or previous[i].get('cta')))
+            bg,lower,upper=graphic(start,stop,shot,i,len(shots),p,yt,exact=exact)
             front+=upper
             behind+=lower
             duration=str(n/FPS)
@@ -354,10 +423,10 @@ def compose(ffmpeg,folder,p,yt,model,trends):
                     sizing='scale=770:766:force_original_aspect_ratio=increase:flags=lanczos,crop=770:766'
                     yy='228'
                     xx=f'(W-w)/2+{direction}*22*(1-2*n/{n})'
-                elif zoom>1:
+                elif zoom>1 and not wide_subject(item):
                     sizing='scale=1100:1100:force_original_aspect_ratio=increase:flags=lanczos,crop=720:728'
                 else:
-                    w=840 if item.get('role')=='model' else 728 if i!=len(shots)-1 else 700
+                    w=680 if wide_subject(item) else 840 if item.get('role')=='model' else 728 if i!=len(shots)-1 else 700
                     sizing=f'scale={w}:745:force_original_aspect_ratio=decrease:flags=lanczos'
                     yy+=f'+{direction}*10*cos(PI*n/{n})'
                 filters.append(f'[{i}:v]{sizing},format=rgba,setsar=1[im{i}]')
@@ -372,7 +441,13 @@ def compose(ffmpeg,folder,p,yt,model,trends):
             filters.append(f"[base{i}][im{i}]overlay=x='{xx}':y='{yy}':format=auto,format=yuv420p,trim=end_frame={n},setpts=PTS-STARTPTS[o{i}]")
             record=dict(start=start,end=stop,source=source,headline=title,shot=tag,
                         role=item.get('role','product') if item else '3d')
-            if angle and title.casefold()==angle.casefold():
+            if zoom!=1:
+                record['zoom']=zoom
+            if previous is not None:
+                for key in ('hook','cta','topicSource'):
+                    if key in previous[i]:
+                        record[key]=previous[i][key]
+            elif angle and title.casefold()==angle.casefold():
                 record['topicSource']=ideas[0]['url']
             timeline.append(record)
             frames+=n

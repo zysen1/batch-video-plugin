@@ -98,6 +98,19 @@ class ChannelsTest(unittest.TestCase):
         _,rows=self.output(product={'name':'Long '+('ABC '*45)})
         self.assertLessEqual(len(rows[2]['标题或封面短句']),100)
 
+    def test_unclassified_items_match_captured_details(self):
+        for alt,copy,activity in [
+            ('Dog bike trailer, mesh windows and hitch arm','your dog','车轴'),
+            ('Folding chair with folded view','folded dimensions','收纳'),
+            ('Two wheels and handle','wheels','路面'),
+            ('A bicycle on a trail','bike','车型'),
+            ('A cat by the water','pet','体型'),
+        ]:
+            p=dict(name='Outdoor series',category='other',images=[dict(alt=alt)])
+            notes,rows=self.output(product=p)
+            self.assertIn(copy,notes)
+            self.assertIn(activity,str(rows))
+
     def test_backpack_copy_uses_only_visible_details(self):
         p = dict(name='Transit Pack',color='Rust',category='backpack',images=[])
         plain, _ = self.output(product=p)

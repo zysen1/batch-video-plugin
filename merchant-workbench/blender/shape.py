@@ -126,14 +126,16 @@ def box(a, k):
     return a.astype(np.float32)
 
 
-def cutout(rgb, alpha):
+def cutout(rgb, alpha, fine=False):
     h,w = alpha.shape
     pad = max(2,min(h,w)//80)
     border = np.ones_like(alpha, bool)
     border[pad:-pad,pad:-pad] = False
     if np.mean(alpha[border]<.1)>.98:
         mode = 'alpha'
-        mask = alpha>=.95
+        # The stricter perimeter removes faint shadows. More opaque mesh
+        # windows and narrow rods may still be translucent inside a cutout.
+        mask = np.where(border, alpha >= .95, alpha >= .45) if fine else alpha>=.95
     else:
         mode = 'uniform-background'
         edge = rgb[border]
@@ -146,7 +148,10 @@ def cutout(rgb, alpha):
         mask = (delta>threshold) & (alpha>.45)
         if mask.sum()<50 or np.quantile(delta[mask],.65)<max(.18,threshold+.06):
             raise Unsuitable('商品和背景的反差不足。')
-    mask = biggest(box(mask,1)>.48)
+    if fine and mode == 'alpha':
+        mask = biggest(mask & (box(mask,1)>.20))
+    else:
+        mask = biggest(box(mask,1)>.48)
     yy,xx = np.where(mask)
     x0,x1,y0,y1 = xx.min(),xx.max()+1,yy.min(),yy.max()+1
     if min(x0,y0,w-x1,h-y1)<1 or mask[border].mean()>.035:
@@ -158,20 +163,23 @@ def cutout(rgb, alpha):
     return mask[crop],rgb[crop],dict(method=mode, coverage=round(float(mask.mean()),4))
 
 
-def grid(mask,rgb):
+def grid(mask,rgb,fine=False):
     h,w = mask.shape
-    step = max(1., max(h,w)/342)
+    step = max(1., max(h,w)/(472 if fine else 342))
     # Cell corner colors are normalized by coverage, so white edges and the
     # invisible RGB of transparent pixels cannot become color fringes.
-    radius = int(step*.5)
+    radius = max(1 if fine else 0,int(step*.5))
     centers = np.s_[np.minimum(h-1,((np.arange(round(h/step))+.5)*step).astype(int))[:,None],
                     np.minimum(w-1,((np.arange(round(w/step))+.5)*step).astype(int))]
     cov = box(mask,radius)[centers]
     # Prefilter high-frequency weave to avoid moire in motion.
-    pigment = box(box(rgb*mask[:,:,None],radius),radius)[centers]
-    color = pigment / np.maximum(.001,box(box(mask,radius),radius)[centers][:,:,None])
-    cells = cov > .46
-    cells = biggest(np.where(cells,box(cells,1)>.32,box(cells,1)>.71))
+    pigment = box(rgb*mask[:,:,None],radius)
+    if fine:
+        color = pigment[centers] / np.maximum(.001,cov[:,:,None])
+    else:
+        color = box(pigment,radius)[centers] / np.maximum(.001,box(box(mask,radius),radius)[centers][:,:,None])
+    cells = cov > (.24 if fine else .46)
+    cells = biggest(np.where(cells,box(cells,1)>(.19 if fine else .32),box(cells,1)>.71))
     # A pinhole in e.g. a zip pull does not cut through the whole product.
     # Keep the genuinely open spaces below a handle or between straps.
     visited = cells.copy()
@@ -189,7 +197,7 @@ def grid(mask,rgb):
                 if 0<=u<W and 0<=v<H and not visited[v,u]:
                     visited[v,u] = True
                     region.append((v,u))
-        if not exterior and len(region)<.001*W*H:
+        if not exterior and len(region)<(.00004 if fine else .001)*W*H:
             cells[tuple(np.array(region).T)] = True
     # Two quads touching at just one corner would make a non-manifold edge.
     for _ in range(6):
@@ -217,7 +225,7 @@ def distances(interior):
     return np.sqrt(np.array([np.min(horizontal+((y-i)**2)[:,None],axis=0) for i in y]))
 
 
-def build_volume(cells,colors,category):
+def build_volume(cells,colors,category,fine=False):
     h,w = cells.shape
     length = max(h,w)
     unit = 2./length
@@ -248,13 +256,14 @@ def build_volume(cells,colors,category):
     # Smooth the staircase perimeter along its own loops, also around handles.
     prev = np.zeros(n,int)
     prev[end] = start
-    for _ in range(5):
+    for _ in range(3 if fine else 5):
         xz[start] = .5*xz[start]+.25*(xz[prev[start]]+xz[end])
 
     # Estimate material colors at multiple scales. Do not embed the photograph
     # or copy front print to the reverse. Suppress isolated high-contrast ink.
     def mean(arr, k):
         return box(arr*inside[:,:,None],k)/np.maximum(.001,box(inside,k)[:,:,None])
+    field = pigment
     # Suppress high-contrast components narrower than the local color field.
     # The texture is reconstructed from spatial statistics, not photo UVs.
     reference = mean(pigment,max(5,length//17))
@@ -270,9 +279,11 @@ def build_volume(cells,colors,category):
     weight = np.clip((detail-.065)/.17,0.,1.)
     sampled = near*(1.-weight)+broad*weight
     sampled = .67*sampled+.33*mean(sampled,1)
+    if fine:
+        sampled = .84*field+.16*sampled
     base = np.median(sampled[inside],axis=0)
     # Correct coarse photographed shadows before studio relighting.
-    tones = np.clip(.87*sampled+.13*base+.7*(sampled-mean(sampled,4)),.018,.96)
+    tones = np.clip(.87*sampled+.13*base+(.19 if fine else .7)*(sampled-mean(sampled,4)),.018,.96)
     backing = np.broadcast_to(base*.98,tones.shape)
 
     # Offset on BOTH sides of the image plane. A distance field curves every
@@ -285,10 +296,12 @@ def build_volume(cells,colors,category):
     smooth = box(box(dist,3),3)
     d = np.clip((.16*dist+.84*smooth)/dist.max(),0.,1.)
     arc = np.sqrt(np.maximum(0.,2*d-d*d))
-    shape = .43*arc+.57*np.tanh(d*4.2)
+    shape = .25*arc+.75*np.tanh(d*3.6) if fine else .43*arc+.57*np.tanh(d*4.2)
     shade = (sampled-mean(sampled,9)).mean(axis=2)
-    relief = np.clip(shade,-.10,.10)*length*.155*shape
+    relief = np.clip(shade,-.10,.10)*length*(.035 if fine else .155)*shape
     blend = np.minimum(1.,dist/5)[:,:,None]
+    if fine:
+        blend = .87+.13*blend
     tones = tones*blend+backing*(1.-blend)
     if bulky:
         grain = np.random.default_rng(610).standard_normal(dist.shape)
@@ -306,7 +319,7 @@ def build_volume(cells,colors,category):
     pairs = np.vstack((faces[:,[0,1]],faces[:,[1,2]],faces[:,[2,3]],faces[:,[3,0]]))
     src,dst = pairs.T
     counts = np.bincount(src)
-    for _ in range(5):
+    for _ in range(3 if fine else 5):
         avg = np.stack([np.bincount(src,verts[dst,i])/counts for i in range(3)],axis=1)
         verts = .52*verts+.48*avg
     srgb = np.vstack((tones[inside],backing[inside]))
@@ -474,9 +487,11 @@ def angles_for(count, arc):
 
 def main(a):
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    mask,rgb,info = cutout(*read_pixels(a.image))
-    cells,colors = grid(mask,rgb)
-    verts,faces,rgba,tint = build_volume(cells,colors,a.category)
+    fine = a.category.lower() == 'other'
+    mask,rgb,info = cutout(*read_pixels(a.image),fine=fine)
+    fine = fine and info['method'] == 'alpha'
+    cells,colors = grid(mask,rgb,fine=fine)
+    verts,faces,rgba,tint = build_volume(cells,colors,a.category,fine=fine)
     obj = mesh_object(verts,faces,rgba,a.category)
     scene = studio(a,verts)
     obj.select_set(True)

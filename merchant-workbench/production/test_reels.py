@@ -47,6 +47,19 @@ class ReelsTest(unittest.TestCase):
         self.assertEqual(reels.capacity(dict(name='Generic bag',category='backpack')),'')
         self.assertEqual(reels.feature(photo('one','detail','Product photo'),'headphones'),('',''))
 
+    def test_long_subjects_keep_their_full_view_and_scene_priority(self):
+        hero=photo('hero','product','Side view of a bike trailer with tow arm extended')
+        scene=photo('scene','product','Dog sitting in a trailer outside')
+        detail=photo('detail','detail','Hitch arm and rear axle')
+        self.assertTrue(reels.wide_subject(hero))
+        self.assertFalse(reels.wide_subject(scene))
+        p=dict(name='Travel kit',category='other',images=[hero,scene,detail])
+        shots=reels.plan(p,True,True,'')
+        self.assertEqual(shots[0][0],scene)
+        self.assertIn('The bike connection',[s[2] for s in shots])
+        self.assertEqual(shots[-1][0],hero)
+        self.assertTrue(all(s[-1]==1 for s in shots))
+
     def test_ass_protects_placement_on_first_frame(self):
         for hero in (True,False):
             text=reels.label(0,1,'WWW '+('高山'*26)+r'{\pos(0,0)}',12,120,100,'FFFFFF',80,hero)

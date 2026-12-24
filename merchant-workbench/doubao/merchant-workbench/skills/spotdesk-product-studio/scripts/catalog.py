@@ -230,7 +230,7 @@ class ProductPage(HTMLParser):
     def __init__(self):
         super().__init__()
         self.stack, self.items, self.images, self.features = [], [], [], []
-        self.products, self.og = [], []
+        self.products, self.og, self.attributes = [], [], {}
         self.meta, self.heading, self.schema = {}, '', None
 
     def handle_starttag(self, tag, attrs):
@@ -348,9 +348,11 @@ def selectors(url):
             key = key.casefold()
             if key in ('colour', 'color', 'attr') or key.endswith(('_color', '_colour')):
                 key = 'color'
+            elif key.endswith('_size'):
+                key = 'size'
             elif key == 'variant_id':
                 key = 'variant'
-            elif key not in ('variant', 'sku'):
+            elif key not in ('variant', 'sku', 'size'):
                 continue
             if len(options) != 1 or not options[0].strip() or key in values:
                 raise ValueError('商品链接包含重复或不明确的款式，请重新选择。')
@@ -358,25 +360,50 @@ def selectors(url):
     return values
 
 
-def color_of(item, product):
-    color = clean(item.get('color') or item.get('colour'))
-    if color:
-        return color
+def scalar(value):
+    if isinstance(value, dict):
+        value = value.get('name') or value.get('value')
+    if isinstance(value, list) and len(value) == 1:
+        value = value[0]
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(value)
+    return clean(value)
+
+
+def attribute(item, product, keys):
+    for key in keys:
+        val = scalar(item.get(key))
+        if val:
+            return val
+    for prop in records(item.get('additionalProperty')):
+        if clean(prop.get('name')).casefold() in keys:
+            return scalar(prop.get('value'))
+    if item is product:
+        return ''
     for index, option in enumerate(many(product.get('options'))[:3]):
         key = clean(option.get('name') if isinstance(option, dict) else option)
-        if key.casefold() in ('color', 'colour', '颜色', '色', 'farbe', 'couleur', 'カラー'):
+        if key.casefold() in keys:
             choices = many(item.get('options'))
-            return clean(item.get('option' + str(index + 1)) or
-                         (choices[index] if index < len(choices) else ''))
+            return scalar(item.get('option' + str(index + 1)) or
+                          (choices[index] if index < len(choices) else ''))
     return ''
+
+
+def color_of(item, product):
+    return attribute(item, product, ('color', 'colour', '颜色', '色', 'farbe', 'couleur', 'カラー'))
+
+
+def size_of(item, product):
+    return attribute(item, product, ('size', '尺码', '尺寸', 'größe', 'taille', 'サイズ'))
 
 
 def matches_variant(item, product, wanted):
     found = selectors(clean(item.get('url') or item.get('@id')))
     ids = {
         'color': color_of(item, product),
+        'size': size_of(item, product),
         'variant': str(item.get('id') or ''),
-        'sku': clean(item.get('sku')),
+        'sku': scalar(item.get('sku')),
     }
     return all(val in (found.get(key), ids[key].casefold()) for key, val in wanted.items())
 
@@ -398,6 +425,41 @@ def variant_rows(item, product):
                 (item.get('image_id') and str(item['image_id']) == str(image.get('id')))):
             result.extend(media_rows(image))
     return result
+
+
+SIZE_WORD = r'(?:X{0,3}[SL]|M|\d{1,3}(?:\.\d+)?(?:L|CM|MM|IN|ML|OZ))'
+OPTIONAL = re.compile(r'\b(?:optional|accessories|accessory|sold separately|kit|add[ -]?on|'
+                      r'not included|extra attachment|bundle|upgrade pack)\b|另售|选配|套件|另购', re.I)
+ATTACHED = re.compile(r'\bwith [^,.]{2,80}\b(?:attached|installed|fitted|added)\b', re.I)
+
+
+def size_suffix(name):
+    found = re.search(r'(?:^|\s)(' + SIZE_WORD + r')$', name)
+    return found[1] if found else ''
+
+
+def same_item(name, size, alt, variant_colors=(), color=''):
+    """Reject accessory demonstrations and incompatible model labels, even in the main carousel."""
+    if not alt:
+        return True
+    if (OPTIONAL.search(alt) or ATTACHED.search(alt)) and not OPTIONAL.search(name):
+        return False
+    suffix = size_suffix(name)
+    if size or suffix:
+        base = name[:-len(suffix)].strip() if suffix else name
+        expected = (size or suffix).casefold()
+        # Match the model name, not an unrelated number elsewhere in the description.
+        mentions = re.findall(r'(?i:\b' + re.escape(base) + r')\s+(' + SIZE_WORD + r')\b', alt)
+        if any(s.casefold() not in (expected, suffix.casefold()) for s in mentions):
+            return False
+        if re.search(r'\b' + SIZE_WORD + r'\s*(?:/|&|and|or)\s*' + SIZE_WORD + r'\b', alt):
+            return False
+    if color:
+        for other in variant_colors:
+            if (other and other.casefold() not in color.casefold()
+                    and re.search(r'(?<!\w)' + re.escape(other) + r'(?!\w)', alt, re.I)):
+                return False
+    return True
 
 
 def gallery(page, url):
@@ -471,6 +533,14 @@ def gallery(page, url):
             rows = chosen + rows
     if not name or not rows:
         raise ValueError('没有识别到公开商品图库。请直接提供商品图或可公开访问的商品详情页。')
+    size = size_of(selected, product) or size_of(product, product) or clean(page.meta.get('product:size'))
+    item_no = scalar(selected.get('sku')) or scalar(product.get('sku'))
+    dimensions_text = next((scalar(prop.get('value')) for prop in records(product.get('additionalProperty'))
+                            if re.match(r'^(?:dimensions|product dimensions|尺寸规格)\b',
+                                        clean(prop.get('name')), re.I)), '')
+    page.attributes = {k: v for k, v in {'size': size or size_suffix(name), 'item_no': item_no,
+                                        'dimensions': dimensions_text}.items() if v}
+    other_colors = {color_of(v, product) for v in variants if v is not selected}
     # Structured data often points to the original, while the gallery holds a
     # resized copy with descriptive alt. Reuse its label, never its guessed URL.
     labels = {}
@@ -487,19 +557,60 @@ def gallery(page, url):
         host, path, args = identity(src, url)
         hints = labels.get((host, path.rsplit('/', 1)[-1], args), set())
         label = alt or (next(iter(hints)) if len(hints) == 1 else '')
+        if not same_item(name, size, label, other_colors, color):
+            continue
         unique.setdefault(urljoin(url, src), (src, label))
+    if not unique:
+        raise ValueError('图片仅展示其他款式或选配件，请提供当前商品的独立原图。')
     return name, color, list(unique.values())
 
 
+IN_USE = re.compile(r'\b(?:attached (?:[^,.]{1,48} )?to|mounted on|installed on|on the back of|'
+                    r'on a (?:model|white|grey|black) (?:car|bike)|tilted away from)\b', re.I)
+
+
 def role(url, alt, page_url=''):
-    text = urlsplit(url).path + ' ' + alt
-    if re.search(r'\b(?:people|street|commuters|lifestyle|outdoors|escalator)\b|街拍|场景', text, re.I):
+    text = unquote(urlsplit(url).path.rsplit('/', 1)[-1]).replace('_', ' ') + ' ' + alt
+    if re.search(r'\b(?:people|street|commuters|lifestyle|outdoors|escalator|forest|parked|'
+                 r'kneeling|crouching|sitting|walking|sandy ground|cyclist)\b|街拍|场景', text, re.I):
         return 'scene'
     if re.search(r'worn by model|on.model|\bwearing\b|模特|上身', text, re.I):
         return 'model'
+    if re.search(r'\b(?:person|man|woman|customer|worker|rider|traveler|traveller)\b|真人|人物', text, re.I):
+        return 'scene'
+    if IN_USE.search(text) or re.search(r'\b(?:hand|hands|fingers) (?:attaching|holding|using|adjusting|'
+                                         r'opening|pressing|turning)\b', text, re.I):
+        return 'detail'
     if re.search(r'detail|close.up|\b(?:open|interior|compartment|lining|pocket|suitcase)\b|细节|局部', text, re.I):
         return 'detail'
     return 'product'
+
+
+def view_of(kind, alt):
+    if kind in ('scene', 'model'):
+        return 'lifestyle'
+    if kind == 'detail':
+        return 'usage' if IN_USE.search(alt) else 'closeup'
+    view = re.search(r'\b(front|back|side|rear)(?: three[- ]quarter)? view\b', alt, re.I)
+    if view:
+        label = view[1].lower()
+        return 'back' if label == 'rear' else label
+    for view, pattern in [('front', r'\bfront\b|正面'), ('back', r'\b(?:back|rear)\b|背面'),
+                          ('side', r'\bside\b|侧面')]:
+        if re.search(pattern, alt, re.I):
+            return view
+    return 'other'
+
+
+def prioritize(rows):
+    """Keep the original product cover. Reserve room for real use ahead of repetitive angles."""
+    if len(rows) <= MAX_IMAGES:
+        return rows
+    by_role = {'product': [], 'model': [], 'scene': [], 'detail': []}
+    for row in rows:
+        by_role[role(*row)].append(row)
+    queue = list(by_role.values())
+    return [group[i] for i in range(max(map(len, queue))) for group in queue if i < len(group)]
 
 
 def discover(url, out, *, images=None, name='', color=''):
@@ -508,7 +619,7 @@ def discover(url, out, *, images=None, name='', color=''):
     hosts = brand_hosts(page_host)
     start = time.monotonic()
     direct = bool(DIRECT_IMAGE.search(origin.path))
-    store = ''
+    store, attrs = '', {}
     if images is not None or direct:
         # Explicit review assets are an independent input, never an automatic
         # workaround for a blocked store. Verify all sources before the first GET.
@@ -535,13 +646,15 @@ def discover(url, out, *, images=None, name='', color=''):
         page.feed(body.decode('utf-8', 'replace'))
         page.close()
         name, color, rows = gallery(page, page_url)
+        attrs = page.attributes
+        rows = prioritize(rows)
         note = '商品原页公开图库'
     directory = Path(out)
     images = directory / 'images'
     if directory.is_symlink() or images.is_symlink():
         raise ValueError('请使用普通本地目录。')
     images.mkdir(parents=True, exist_ok=True)
-    result = dict(name=name, url=url, color=color, category=category(name), images=[], source=note,
+    result = dict(name=name, url=url, color=color, category=category(name), images=[], source=note, **attrs,
                   page_url=page_url, commercial_authorization=False, usage=REVIEW)
     seen, hashes = set(), set()
     remaining = TOTAL_LIMIT
@@ -584,8 +697,9 @@ def discover(url, out, *, images=None, name='', color=''):
                 f.write(data)
         elif file.stat().st_size != len(data) or file.read_bytes() != data:
             raise ValueError('同名文件已存在且内容不同。请换用新目录。')
-        result['images'].append(dict(file='images/' + filename, url=final, alt=alt, role=role(final, alt, page_url),
-                                     width=w, height=h, sha256=digest))
+        kind = role(final, alt, page_url)
+        result['images'].append(dict(file='images/' + filename, url=final, alt=alt, role=kind,
+                                     view=view_of(kind, alt), width=w, height=h, sha256=digest))
     if not result['images']:
         raise ValueError('未取得符合条件的同品牌公开商品图。没有生成素材清单，请提供本地图。')
     with tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=directory, delete=False) as f:

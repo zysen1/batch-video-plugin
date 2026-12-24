@@ -52,7 +52,7 @@ def update_shared():
     for source, skill, dest in [
         ('blender/merchant.py','product-studio','scripts'),
         *((f'blender/{kind}.py','product-studio','scripts') for kind in ('garment','headphones','shape')),
-        *((f'production/{task}.py','product-studio','scripts') for task in ('catalog','signals','channels','link_campaign','reels','runtime','review')),
+        *((f'production/{task}.py','product-studio','scripts') for task in ('catalog','signals','channels','link_campaign','reels','runtime','review','revise')),
         *((f'production/{item}','product-studio','scripts') for item in ('start.sh','start.ps1','components.json')),
         ('public/burst.mp3','shot-lab','scripts'),
         ('production/cut.py','shot-lab','scripts'),
@@ -106,7 +106,7 @@ def frontend(folder):
 # Doubao caches same-name skills across workbenches. Version the installed
 # studio identifier while keeping the source folder stable for maintainers.
 STUDIO = 'spotdesk-product-studio'
-STUDIO_INSTALL = STUDIO + '-442'
+STUDIO_INSTALL = STUDIO + '-453'
 
 def studio_names(data):
     return data.replace(STUDIO.encode(), STUDIO_INSTALL.encode())
@@ -163,20 +163,15 @@ def prepare(with_web=True, folder=ROOT / 'native-build'):
         require(len(recs)==len(skill_names) and {item['action']['target']['name'] for item in recs}==skill_names,
                 '推荐入口与技能目录不一致')
         require(len({item['id'] for item in recs})==len(recs), '重复的推荐入口')
-        html = cfg['reconfig']['home']['entrypoint']['target']['html']
-        require(cfg['schemaVersion']=='1.0' and html['path']=='web/index.html','工作台入口无效')
-        web = frontend(folder)
-        # The desktop ZIP uploader enforces a separate cap on the entire
-        # com.doubao/workbench/ subtree, including its manifest.
-        web_bytes = sum(map(len,web.values())) + len(package[MANIFEST])
-        require(web_bytes <= 5242880, f'工作台首页及清单 {web_bytes} 字节超过 5 MiB')
-        print(f'Workbench resources: {web_bytes:,} / 5,242,880 bytes')
-        # This directory is build output only. Refresh even when a file was renamed.
-        if (BENCH / WEB).is_dir():
-            shutil.rmtree(BENCH / WEB)
-        package.update(web)
-        for path, data in web.items():
-            put(BENCH/path, data)
+        home = cfg['reconfig']['home']
+        require(cfg['schemaVersion']=='1.0' and home['mode']=='overlay' and
+                set(home)=={'mode','welcome'} and home['welcome']['title'].strip(), '首页必须由豆包原生展示')
+        # The native home uses only host-rendered controls. The optional
+        # offline studio is a separate HTML deliverable, never a skill asset.
+        frontend(folder)
+        require(len(package[MANIFEST])<65536,'请保持原生首页清单简短')
+        require(not any(path.is_relative_to(WEB) for path in package),'原生首页不加载网页')
+        print(f'Native homepage: {len(package[MANIFEST]):,} bytes')
     return package, chat
 
 

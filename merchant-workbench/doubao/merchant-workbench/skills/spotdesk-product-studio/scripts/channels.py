@@ -83,6 +83,28 @@ def _filename(films,key):
     return name
 
 
+def visual_story(images):
+    """Only visual terms in photo captions select a specialist buying question."""
+    lines=[_line(item.get('alt'),360) for item in images if isinstance(item,dict)]
+    def seen(pattern):
+        return any(re.search(r'\b(?:'+pattern+r')\b',line,re.I) for line in lines)
+    animal=seen('dog|dogs|puppy|pet|pets|cat|cats')
+    cycling=seen('bike|bicycle|cyclist|cycling|bikepacking')
+    trailer=seen('trailer|trailers')
+    folded=seen('folded|folding|foldable|collapsing|collapsed')
+    if animal and cycling and trailer:
+        return 'pet_trailer'
+    if animal:
+        return 'pet'
+    if folded:
+        return 'fold'
+    if cycling:
+        return 'bike'
+    if seen('wheel|wheels|stroller|wheeled|rolling suitcase'):
+        return 'wheel'
+    return 'other'
+
+
 def _creative(name,category,color,market,images=()):
     identity = name
     if color and color.casefold() not in name.casefold():
@@ -101,7 +123,45 @@ def _creative(name,category,color,market,images=()):
         bag_details.append('the side pocket')
     bag_body = ('Take a look at '+' and '.join(bag_details[:2])+'. ' if bag_details else '')
     bag_body += 'Compare the bag dimensions with what you carry every day.'
+    if category=='other':
+        category=visual_story(images)
+    animal='dog' if has('dog|dogs|puppy') else 'pet'
     topics = {
+        'pet_trailer': (
+            f'Is your {animal} coming too?',
+            f'Picture the next bike ride with your {animal}. What would you check first, the entry height or the space inside?',
+            f'What size is your {animal}, and which inside measurement would help you decide?',
+            f'A closer look at the bike trailer for your {animal}',
+            'Look at the hitch and the mesh panels.' if has('hitch') and has('mesh') else
+            'Compare the trailer dimensions with the space your pet needs.',
+            'Which bike do you ride? Check the axle and hitch requirements before ordering.',
+            '整理宠物体型、进出口高度和车轴适配问题。只用实测或官方规格回答，下一条展示连接位置。'),
+        'pet': (
+            f'Out with your {animal}?',
+            f'What would your {animal} need on a day out?',
+            'What size would you want to see in the next demo?',
+            f'Planning a day with your {animal}',
+            'Compare the proportions with what you use on your daily outings.',
+            'Which measurement would help you choose?',
+            '整理宠物尺寸与实际使用场景，补拍顾客最想看的大小对比。'),
+        'bike': (
+            'Does it fit your ride?', 'Which detail would you check before your next ride?',
+            'What bike are you using?', 'Before your next ride',
+            'Check the dimensions against your bike and riding setup.',
+            'Which angle would help you check the fit?',
+            '记录买家车型与安装疑问，补拍实际接触位置，不承诺通用适配。'),
+        'fold': (
+            'Where would you store it?', 'The real test is your storage space. What would you measure first?',
+            'Would you store it at home or in a car?', 'A closer look at the fold',
+            'Compare the folded dimensions with your available space before ordering.',
+            'What should we put next to it for scale?',
+            '补拍折叠前后同机位对比，核对收纳尺寸后再回答买家。'),
+        'wheel': (
+            'Ready to roll?', 'Which detail matters on your usual route?',
+            'Where would you use it first?', 'A closer look at the wheels',
+            'Check the overall width against your usual doorways and storage space.',
+            'Which surface should we try in a real demo?',
+            '整理轮子结构和整体宽度相关提问，按实测补拍使用场景。'),
         'backpack': (
             'What goes in the front pocket?' if has('front pocket') else 'What goes in first?',
             'Boarding pass or phone in the front pocket? Tell us your airport routine.'
@@ -216,7 +276,37 @@ def _post(label,entry,links,filename,copy):
 """
 
 
-def write(out:Path, product:dict, trends:dict, market:str, films:dict=None):
+def revision_calendar(path, channel, hook=None, cta=None, first=None, old_cta=None):
+    """Change only the requested fields. Keep the merchant's notes and metrics."""
+    with Path(path).open(encoding='utf-8-sig',newline='') as handle:
+        header,*rows=csv.reader(handle)
+    if (len(rows)!=7 or len(header)<13 or header[0]!='建议日期' or header[5]!='平台'
+            or header[9:12]!=['标题或封面短句','简介','首条评论']
+            or any(len(row)!=len(header) for row in rows)):
+        raise ValueError('原七天表列名或行数不完整，请选择原始项目目录。')
+    selected = 'YouTube Shorts' if channel=='youtube' else 'TikTok'
+    for i,row in enumerate(rows):
+        if first:
+            row[0]=(first+timedelta(days=i)).isoformat()
+    for platform in ('YouTube Shorts','TikTok'):
+        post=next((row for row in rows if row[5]==platform and row[8]),None)
+        if post is None:
+            raise ValueError('原七天表缺少 '+platform+' 的成片任务。')
+        if platform!=selected:
+            continue
+        if hook is not None:
+            post[9]=_csv(hook)
+        if cta is not None:
+            prior = old_cta or ('Visit our channel profile.' if channel=='youtube' else '')
+            description=post[10].rstrip()
+            if prior and description.endswith(prior):
+                description=description[:-len(prior)].rstrip()
+            post[10]=_csv(description if description.endswith(cta) else
+                          (description+' '+cta).strip())
+    return header,rows
+
+
+def write(out:Path, product:dict, trends:dict, market:str, films:dict=None, *, calendar=None):
     """Write two local files for a single product. Missing media stays pending."""
     out=Path(out)
     out.mkdir(parents=True,exist_ok=True)
@@ -234,6 +324,13 @@ def write(out:Path, product:dict, trends:dict, market:str, films:dict=None):
     n_images = len(product.get('images') or [])
     creative = _creative(name,category,color,market,product.get('images') or [])
     date,zone=_local_today(market)
+    if calendar:
+        _,rows=calendar
+        for key,platform in [('youtube','YouTube Shorts'),('tiktok','TikTok')]:
+            post=next(row for row in rows if row[5]==platform and row[8])
+            creative[key]=tuple(text.replace('```','ˋˋˋ') for text in post[9:12])
+        date=datetime.strptime(rows[0][0],'%Y-%m-%d').date()
+        zone=_md(_line(rows[0][1],64))
     tt,yt = (_filename(films,key) for key in ('tiktok','youtube'))
     label = _md(name)+(' · '+_md(color) if color and color.casefold() not in name.casefold() else '')
     warning = '\n**缺少已核实的商品名。请先替换文案中的占位符。**\n' if name=='[Product name]' else ''
@@ -265,21 +362,32 @@ def write(out:Path, product:dict, trends:dict, market:str, films:dict=None):
 
 ## 七天复盘
 
-打开同目录 [7days.csv](7days.csv)，日期按 {zone} 生成，可随实际发布日期调整。两条视频各发布满 48 小时后，在各自后台抄录同一时段的数据。未知留空，确实没有再填 0。
+打开同目录 [7days.csv](7days.csv)，第一天为 {date.isoformat()}，时区为 {zone}。两条视频各发布满 48 小时后，在各自后台抄录同一时段的数据。未知留空，确实没有再填 0。
 
 - TikTok 先看观看时长和有效评论。YouTube Shorts 先看继续观看和新增订阅。各自对照同平台、相近时长的旧片。
 - 频道共用链接只能看汇总流量。只有单独可核对的订单才填到单条视频，播放量不能代替销量。
 - {creative['next']}
 """
     md.write_text(notes,encoding='utf-8')
+    story = visual_story(product.get('images') or []) if category=='other' else category
+    checks = {
+        'pet_trailer': ('核对宠物适用体型、连接件要求和车型范围','按体型和进出空间分类买家问题','记录车轴与连接件适配提问'),
+        'pet': ('核对适用尺寸和拍摄环境','整理买家关心的宠物体型','核对实物大小对比需求'),
+        'bike': ('核对车型和安装要求','整理买家车型和安装场景','核对最常问的接口尺寸'),
+        'fold': ('核对折叠和展开尺寸','区分车内与居家收纳提问','核对收纳空间需求'),
+        'wheel': ('核对整体宽度和适用场景','整理路面相关提问','记录买家关心的通过宽度'),
+        'backpack': ('核对实际容量和尺寸','整理装包清单提问','记录买家询问的电脑尺寸'),
+        'garment': ('核对尺码表和颜色','摘录尺码与版型问题','统计最常问的试穿角度'),
+        'headphones': ('核对款式与佩戴方式','整理佩戴舒适度提问','记录实机试听需求'),
+    }.get(story,('核对商品页','摘录一条真实买家问题','查看继续观看和新增订阅'))
     tasks=[
-        ('双渠道','核对商品页、素材授权和主页入口',url,'','','',''),
+        ('双渠道',checks[0]+'，确认素材授权和主页入口',url,'','','',''),
         ('TikTok','确认账号和披露，审批后手动上传' if tt else '先制作 TikTok 视频，再提交审批',
          TIKTOK,tt,*creative['tiktok']),
         ('YouTube Shorts','私享预览并审批，确认后手动发布' if yt else '先制作 Shorts 视频，再提交审批',
          STUDIO,yt,*creative['youtube']),
-        ('TikTok','发布满 48 小时后记数据，摘录一条真实买家问题',TIKTOK,tt,'','',''),
-        ('YouTube Shorts','发布满 48 小时后记数据，查看继续观看和新增订阅',STUDIO,yt,'','',''),
+        ('TikTok','发布满 48 小时后记数据，'+checks[1],TIKTOK,tt,'','',''),
+        ('YouTube Shorts','发布满 48 小时后记数据，'+checks[2],STUDIO,yt,'','',''),
         ('双渠道',creative['next'],'','','','',''),
         ('双渠道','在各平台内对照上一条同长度视频，选定下周要测试的开头','','','','',''),
     ]
@@ -287,7 +395,12 @@ def write(out:Path, product:dict, trends:dict, market:str, films:dict=None):
             '首条评论','状态','实发时间','公开链接','播放量','平均观看秒数','继续观看比例','点赞数','有效评论数',
             '新增关注或订阅','可核对归因订单','买家原话','下一步']
     with sheet.open('w',encoding='utf-8-sig',newline='') as f:
-        writer=csv.writer(f,quoting=csv.QUOTE_ALL)
+        writer=csv.writer(f,quoting=csv.QUOTE_MINIMAL)
+        if calendar:
+            prior_header,prior_rows=calendar
+            writer.writerow(prior_header)
+            writer.writerows(prior_rows)
+            return
         writer.writerow(header)
         for i,task in enumerate(tasks):
             fields=[(date+timedelta(days=i)).isoformat(),zone,market,name,color,*task,'待办']

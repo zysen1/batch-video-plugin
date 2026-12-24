@@ -50,6 +50,20 @@ class SignalsTest(TestCase):
         self.assertTrue(signals._idea('other','A travel mug for a day out',term))
         self.assertFalse(signals._idea('other','The best travel news',term))
 
+    def test_infer_activity_from_independent_alt_labels(self):
+        data = {'name':'SECRET-123', 'category':'other',
+                'images':[{'alt':'dog in a bicycle trailer'}, {'alt':'bicycle trailer for dogs'}]}
+        term = signals.product_hint(data)
+        self.assertEqual(term,'dog travel')
+        queries = list(signals._sources('other','US',term))
+        self.assertNotIn('SECRET',str(queries))
+        self.assertTrue(signals._idea('other','Winter pet travel tips',term))
+        self.assertFalse(signals._idea('other','Pet travel emergency',term))
+        data['images']=[{'alt':'tripod accessory'}]
+        self.assertEqual(signals.product_hint(data),'')
+        data['name']='Carbon bike rack'
+        self.assertEqual(signals.product_hint(data),'bike rack')
+
     def test_unknown_category_no_results_and_offline(self):
         with mock.patch.object(signals,'_read',side_effect=OSError('private')):
             result=signals.collect('backpack','US')
