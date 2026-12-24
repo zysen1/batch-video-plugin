@@ -1,5 +1,5 @@
 ---
-name: exportdesk-trend-watch
+name: spotdesk-trend-watch
 description: 当用户需要针对商品做多市场热点搜索、追踪热搜与社媒讨论、查找正在传播的视觉玩法或判断热点相关性时使用。把搜索结果转成带来源的选题清单。
 metadata:
   display_name: 市场热点

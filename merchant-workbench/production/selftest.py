@@ -94,7 +94,7 @@ class Editor(unittest.TestCase):
     def test_01_still(self):
         result = self.render('photo','--line',"Don't miss 100% [test]: %{n}")
         self.assertEqual((result['width'],result['height']),(360,640))
-        self.assertEqual(result['music'],'local-synth')
+        self.assertEqual(result['music'],'burst.mp3' if cut.bundled_music() else None)
         self.assertIn('%{n}',(self.root/'photo'/'captions.srt').read_text(encoding='utf8'))
 
     def test_02_mixed(self):
@@ -103,12 +103,10 @@ class Editor(unittest.TestCase):
         shutil.copyfile(folder/'front.png',folder/'second.png')
         (folder/'fake.jpg').write_bytes(b'#EXTM3U\nfile:/nonexistent\n')
         ff('-f','lavfi','-i','testsrc2=size=240x180:rate=8','-t','1','-c:v','libx264',folder/'clip.mp4')
-        ff('-f','lavfi','-i','sine=frequency=440:duration=1',folder/'voice.wav')
         frames = folder/'frames'
         frames.mkdir()
         ff('-f','lavfi','-i','testsrc=size=160x160:rate=6','-frames:v','12',frames/'%04d.png')
-        out = self.render('mixed-out','--input',folder,'--ratio','1:1','--seconds','9',
-                          '--music',folder/'voice.wav','--audio',folder/'voice.wav')
+        out = self.render('mixed-out','--input',folder,'--ratio','1:1','--seconds','9')
         self.assertEqual((out['width'],out['height']),(360,360))
         self.assertCountEqual([r['kind'] for r in out['shots']],['photo','rotation','video'])
         self.assertEqual(len(out['warnings']),2)
@@ -140,6 +138,37 @@ class Editor(unittest.TestCase):
         for path in ['http://127.0.0.1/movie','//server/share',r'\\server\share']:
             with self.assertRaises(ValueError):
                 cut.local(path)
+
+    def test_05_silent(self):
+        with patch.object(cut,'bundled_music',return_value=None):
+            result = self.render('silent')
+        self.assertIsNone(result['music'])
+        self.assertIsNone(result['voice'])
+        muted = self.render('muted','--no-music')
+        self.assertIsNone(muted['music'])
+
+    def test_06_file_audio(self):
+        track = cut.bundled_music()
+        if not track:
+            self.skipTest('缺少 burst.mp3，跳过本地音乐和旁白文件测试')
+        custom = self.root/'custom.mp3'
+        shutil.copyfile(track,custom)
+        mix = self.render('music','--music',custom,'--audio',track)
+        self.assertEqual((mix['music'],mix['voice']),('custom.mp3','burst.mp3'))
+        with patch.object(cut,'bundled_music',return_value=None):
+            voice = self.render('voice','--audio',custom)
+        self.assertEqual((voice['music'],voice['voice']),(None,'custom.mp3'))
+
+    def test_07_packaged_track(self):
+        track = cut.bundled_music()
+        if not track:
+            self.skipTest('缺少 burst.mp3，跳过随包音乐路径测试')
+        package = self.root/'scripts'
+        package.mkdir()
+        with patch.object(cut,'__file__',str(package/'cut.py')):
+            self.assertIsNone(cut.bundled_music())
+            shutil.copyfile(track,package/'burst.mp3')
+            self.assertEqual(cut.bundled_music(),(package/'burst.mp3').resolve())
 
 
 if __name__=='__main__':

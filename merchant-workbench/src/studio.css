@@ -66,8 +66,10 @@
   display: flex;
   flex-direction: column;
   min-height: 396px;
-  background: radial-gradient(ellipse at 52% 45%, #fff 4%, #f5f9f8 50%, #e9f0f0 105%);
-  color: #607876;
+  background:
+    radial-gradient(ellipse at 46% 40%, #fffdf9 5%, #fffdf968 44%, transparent 77%),
+    linear-gradient(173deg, #dddeda 0%, #f5f3ef 65%, #e6e3de 95%);
+  color: #596564;
 }
 .ts-caption,
 .ts-toolbar {
@@ -116,19 +118,6 @@
 .ts-scene canvas:active {
   cursor: grabbing;
 }
-.ts-scene::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  left: 50%;
-  bottom: 2%;
-  width: 38%;
-  height: 6%;
-  transform: translateX(-50%);
-  border-radius: 50%;
-  background: radial-gradient(ellipse, rgba(31, 73, 80, 0.16), transparent 66%);
-  filter: blur(4px);
-}
 .ts-scene [role='status'] {
   z-index: 1;
   background: #f7faf9;
@@ -153,9 +142,10 @@
   font-weight: 600;
 }
 .ts-options {
+  margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 13px;
   background: var(--panel);
   padding: 19px;
 }
@@ -178,7 +168,8 @@
   color: var(--accent);
 }
 .ts-options label,
-.ts-color {
+.ts-color,
+.ts-legend {
   font-size: 12px;
   font-weight: 500;
   color: var(--ink);
@@ -199,7 +190,7 @@
   color: var(--muted);
   font-size: 12px;
 }
-.ts-options input:not([type='color'], [type='checkbox']) {
+.ts-options input:not([type='color'], [type='checkbox'], [type='file']) {
   display: block;
   margin-top: 6px;
   width: 100%;
@@ -247,17 +238,100 @@
   opacity: 0;
   cursor: pointer;
 }
-.ts-toggle {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  cursor: pointer;
+.ts-designs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 7px;
+  gap: 5px;
 }
-.ts-toggle input {
-  margin: 0;
+.merchant-studio .ts-designs button {
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding-block: 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.merchant-studio .ts-designs button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--soft);
+  color: var(--accent);
+}
+.ts-motif,
+.ts-designs img {
+  display: block;
   width: 15px;
   height: 15px;
-  accent-color: var(--accent);
+  object-fit: contain;
+  border-radius: 50%;
+}
+.ts-motif.sun {
+  background:
+    radial-gradient(circle, #122d45 18%, #ffede3 20% 26%, transparent 27%),
+    repeating-conic-gradient(#ff5729 0 16deg, transparent 16deg 24deg);
+}
+.ts-motif.wave {
+  background: repeating-linear-gradient(
+    143deg,
+    #123349 0 2px,
+    #e8e7df 2px 3px,
+    #ff5729 3px 5px,
+    #e8e7df 5px 6px
+  );
+}
+.ts-motif.plain {
+  background: #f2ede2;
+  border: 1px solid #dcd5c6;
+}
+.merchant-studio input.ts-file {
+  display: none;
+}
+.ts-custom {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ts-custom span {
+  margin-right: auto;
+}
+.merchant-studio .ts-custom button {
+  color: var(--accent);
+  padding-block: 6px;
+}
+.ts-label-mode {
+  display: flex;
+  align-items: center;
+  margin-right: auto;
+  padding: 3px;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.merchant-studio .ts-label-mode button {
+  padding: 5px 8px;
+  border-radius: 6px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.merchant-studio .ts-label-mode [aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--soft);
+  font-weight: 600;
+}
+@container (max-width: 300px) {
+  .ts-custom {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+}
+.ts-options .ws-spin {
+  margin: 3px 0 0;
+  gap: 7px;
+}
+.ts-options .ws-spin .btn {
+  padding-inline: 9px;
 }
 .ts-export {
   margin-top: auto;

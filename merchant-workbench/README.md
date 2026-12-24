@@ -1,10 +1,14 @@
-# 跨境营销 · 热点与成片
+# 跨境营销 · 灵感成片 4.2
 
 豆包工作的跨境营销工作台，供商家从商品图、公开链接或商品名开始，一路完成包装打样、短片、排期、上新和复盘。
 
 [下载工作台 ZIP](./交付/跨境电商海外营销工作台.zip)　[商家上手](./交付/快速上手.md)　[验证说明](./docs/制作与运营验收.md)
 
 ![Blender 转台](./public/art/turn.gif)
+
+## 试做一条短片
+
+首页输入 ORBIT Beverage Can，选择「航天」。有匹配的近期来源时可直接点「做同款」。没有匹配时用「粘贴热点」输入火箭回收。点「调整 3D 包装」确认直径、总高、品牌字样，上传整张展开图可选「整圈贴图」。生成同款短片后先保存 MP4，再安排发布。工作台不会自动发布。
 
 ## 使用路径
 
@@ -18,7 +22,7 @@
 |目录|用途|
 |---|---|
 |[src](./src)|工作台页面、模型预览、动画剪辑、运营、指标与宿主通信|
-|[技能](./doubao/merchant-workbench/skills)|八个独立的 exportdesk 技能，使用随包脚本和资源|
+|[技能](./doubao/merchant-workbench/skills)|八个独立的 spotdesk 技能，使用随包脚本和资源|
 |[建模](./blender/merchant.md)|打样、透明图、GLB、Blender 工程和转台|
 |[剪辑](./production/README.md)|配景检索、选镜、剪辑、混音、字幕和审核|
 |[场景](./production/SCENES.md)|四种场景合成。火箭使用 blender/landing.py|
@@ -35,7 +39,7 @@ npm test
 node --test tests/company-store.mjs enterprise-sync/test.mjs
 node doubao/verify-host.mjs
 node doubao/verify-host.mjs --app
-for suite in preview merchant marketing autostore reopen reviews daily cut scenes; do
+for suite in preview merchant marketing autostore reopen reviews daily cut scenes packaging live-journey merchant-journeys film-flow; do
   node "tests/$suite.mjs" || exit 1
 done
 python3 -B -m unittest blender.test_merchant

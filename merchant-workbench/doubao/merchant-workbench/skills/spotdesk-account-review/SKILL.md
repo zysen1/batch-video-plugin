@@ -1,5 +1,5 @@
 ---
-name: exportdesk-account-review
+name: spotdesk-account-review
 description: 用户需要 TikTok、X、Reddit、Facebook 的品牌开户、团队授权、内容运营、供应商尽调、账号购买评审或交接计划时使用。面向跨境电商，先判断可转让性与授权。
 metadata:
   display_name: 社媒与采购审核

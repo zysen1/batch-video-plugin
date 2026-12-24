@@ -288,6 +288,8 @@ def studio():
     from mathutils import Vector
     scene = bpy.context.scene
     scene.render.engine = 'CYCLES'
+    # Reuse the immutable meshes and packed print for all turntable views.
+    scene.render.use_persistent_data = True
     scene.cycles.samples = args.samples
     scene.cycles.max_bounces = 3
     scene.cycles.use_denoising = True

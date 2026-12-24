@@ -1,5 +1,5 @@
 ---
-name: exportdesk-acquisition
+name: spotdesk-acquisition
 description: 当用户需要构建 UTM 链接、梳理跨渠道线索、分析投放成本、订单与收入、计算转化率、获客成本和 ROAS，或比较广告素材时使用。
 metadata:
   display_name: 获客归因

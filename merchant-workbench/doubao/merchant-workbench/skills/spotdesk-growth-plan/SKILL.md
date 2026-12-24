@@ -1,5 +1,5 @@
 ---
-name: exportdesk-growth-plan
+name: spotdesk-growth-plan
 description: 跨境商家要决定新品先卖给谁、如何上市、这周做什么、怎样安排 90 天增长计划，或筹划 Meta、Google、TikTok 广告、TikTok Shop 经营、独立站 SEO 和 AI 搜索优化时使用。已有投放数据的归因分析交给获客归因技能。
 metadata:
   display_name: 新品推广与获客计划

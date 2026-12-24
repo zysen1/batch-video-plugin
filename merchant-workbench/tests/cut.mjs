@@ -110,7 +110,7 @@ try {
   await btn('取消')
   await btn('豆包找素材')
   await p.locator('dialog summary').first().click()
-  assert.match(await label('豆包任务').inputValue(), /exportdesk-shot-lab.*商用许可/)
+  assert.match(await label('豆包任务').inputValue(), /spotdesk-shot-lab.*商用许可/)
   await btn('关闭')
   await btn('返回首页')
   await label('商品名或链接').fill('ELIO 玻璃罐')

@@ -10,7 +10,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import wave
 
 try:
     import numpy as np
@@ -293,43 +292,42 @@ def rope(pic,t):
     pic[yy[valid],xx[valid]]=lum[valid,None]*np.array([.86,.93,1.02],F)
 
 
-def sound(scene,output):
-    """Locally synthesised cue with wind, gravel, bubbles or fire transients."""
-    fs=44100
-    t=np.arange(fs*DURATION,dtype=F)/fs
-    rng=np.random.default_rng(244)
-    def noise(taps):
-        return np.convolve(rng.normal(size=len(t)).astype(F),np.ones(taps,F)/np.sqrt(taps),mode='same')
-    def puff(centre,width):
-        return np.exp(-((t-centre)/width)**2)
-    def hit(at,f0,decay,sweep=0):
-        u=np.maximum(0.,t-at)
-        return np.sin(math.tau*(f0*u+.5*sweep*u*u))*np.exp(-decay*u)*np.minimum(1,u*210)
-    if scene=='dive':
-        cue=noise(62)*(.043*puff(.69,.29)+.077*puff(1.43,.28))
-        cue+=.23*hit(1.04,92,4,173)+.15*hit(1.09,46,3,22)
-    elif scene=='drift':
-        cue=.12*np.sin(math.tau*(66*t+32*t*t))*puff(.89,.46)
-        cue+=noise(28)*(.08*puff(1.11,.32)+.031*puff(2.84,.17))
-        cue+=.4*hit(2.87,73,8,-40)
-    elif scene=='splash':
-        cue=.062*noise(11)*puff(1.15,.29)
-        for i in range(34):
-            cue+=.054*hit(.86+rng.random()**2*1.53,rng.uniform(340,1560),32,4700)
-    else:
-        cue=noise(87)*.016+.043*noise(19)*puff(1.17,.32)
-        for i in range(42):
-            cue+=.047*hit(rng.random()*5.9,rng.uniform(330,2100),182)
-    for i,note in enumerate((147,220,294,370,440,554,659)):
-        cue+=.077*hit(.95+i*.42,note,1.34)
-        cue+=.042*hit(3.83+i*.082,note,.99)
-    cue*=np.minimum(1,t*8)*np.clip((DURATION-t)*2,0,1)
-    with wave.open(str(output),'wb') as audio:
-        audio.setparams((1,2,fs,0,'NONE','NONE'))
-        audio.writeframes((np.clip(cue,-.96,.96)*32000).astype('<i2').tobytes())
+AUDIO={'.mp3':'mp3','.m4a':'mov','.aac':'aac','.wav':'wav','.flac':'flac','.ogg':'ogg'}
 
 
-def render(ff,views,art,scene,tmp,w,h):
+def bundled_music():
+    folder=Path(__file__).resolve().parent
+    paths=[folder/'burst.mp3']
+    if folder.name=='production':
+        paths.append(folder.parent/'public'/'burst.mp3')
+    return next((p for p in paths if not p.is_symlink() and p.is_file() and p.stat().st_size),None)
+
+
+def audio_options(music, voice):
+    # No track is created when both inputs are absent. Never stretch narration.
+    if not music and not voice:
+        return ['-map','0:v','-an']
+    args,filters=[],[]
+    for name,path in [('bed',music),('speech',voice)]:
+        if path is None:
+            continue
+        args.extend(['-protocol_whitelist','file','-f',AUDIO[path.suffix.lower()]])
+        if name=='bed':
+            args.extend(['-stream_loop','-1'])
+        args.extend(['-i',str(path)])
+        gain=(.21 if voice else .95) if name=='bed' else 1.
+        filters.append(f'[{1+len(filters)}:a:0]aresample=48000,atrim=duration={DURATION},'
+                       f'asetpts=PTS-STARTPTS,volume={gain}[{name}]')
+    if music and voice:
+        filters.append('[bed][speech]amix=inputs=2:duration=first:normalize=0[combined]')
+    track='combined' if music and voice else 'bed' if music else 'speech'
+    filters.append(f'[{track}]afade=t=in:d=0.04,afade=t=out:st={DURATION-.35}:d=0.35,'
+                   'alimiter=limit=0.93:level=false:latency=true[aud]')
+    return [*args,'-filter_complex',';'.join(filters),'-map','0:v','-map','[aud]','-c:a','aac',
+            '-ar','48000','-ac','2','-b:a','160k']
+
+
+def render(ff,views,art,scene,tmp,w,h,music=None,voice=None):
     sharp,blur=crop_plate(ff,art/(scene+'.jpg'),w,h)
     rng=np.random.default_rng(622)
     x,y=grid(w,h)
@@ -347,14 +345,12 @@ def render(ff,views,art,scene,tmp,w,h):
         focused=focused*.85+np.array([29,37,43],F)
     sharp*=fog[...,None]
     focused*=fog[...,None]
-    sound_path=tmp/(scene+'.wav')
     movie=tmp/(scene+'.mp4')
-    sound(scene,sound_path)
     args=[ff,'-nostdin','-v','error','-y','-f','rawvideo','-pixel_format','rgb24','-video_size',f'{w}x{h}',
-          '-framerate',str(FPS),'-i','pipe:0','-i',str(sound_path),'-map','0:v','-map','1:a',
+          '-framerate',str(FPS),'-i','pipe:0',*audio_options(music,voice),
           '-vf','scale=out_range=tv:out_color_matrix=bt709,format=yuv420p','-colorspace','bt709',
           '-color_range','tv','-c:v','libx264','-crf','17','-preset','veryfast','-threads','2',
-          '-c:a','aac','-ar','48000','-ac','2','-b:a','160k','-movflags','+faststart',str(movie)]
+          '-map_metadata','-1','-t',str(DURATION),'-movflags','+faststart',str(movie)]
     with subprocess.Popen(args,stdin=subprocess.PIPE) as encoder:
         for n in range(FPS*DURATION):
             t=n/FPS
@@ -414,7 +410,8 @@ def render(ff,views,art,scene,tmp,w,h):
         encoder.stdin.close()
         if encoder.wait(timeout=90):
             raise ValueError('视频压制未完成。')
-    decoded=run(ff,'-xerror','-i',movie,'-map','0:v:0','-map','0:a:0','-progress','pipe:1','-f','null','-')
+    audio_map=['-map','0:a:0'] if music or voice else []
+    decoded=run(ff,'-xerror','-i',movie,'-map','0:v:0',*audio_map,'-progress','pipe:1','-f','null','-')
     if f'frame={FPS*DURATION}\n'.encode() not in decoded:
         raise ValueError('成片帧数复核失败。')
     run(ff,'-y','-i',movie,'-vf',r'select=eq(n\,9)+eq(n\,22)+eq(n\,32)+eq(n\,44)+eq(n\,68)+eq(n\,115),'
@@ -430,7 +427,16 @@ def main(argv=None):
     ap.add_argument('--scene',choices=('all',*SCENES),default='all')
     ap.add_argument('--ratio',choices=('9:16','16:9'),default='9:16')
     ap.add_argument('--size',type=int,default=720)
+    tracks=ap.add_mutually_exclusive_group()
+    tracks.add_argument('--music',type=local,help='指定本地配乐文件')
+    tracks.add_argument('--no-music',action='store_true',help='关闭配乐，保留指定的旁白')
+    ap.add_argument('--audio',type=local,help='指定已录制的本地旁白文件')
     a=ap.parse_args(argv)
+    if not a.no_music and not a.music:
+        a.music=bundled_music()
+    for path in [a.music,a.audio]:
+        if path and (not path.is_file() or path.suffix.lower() not in AUDIO):
+            raise ValueError('请指定有效的本地音频文件。')
     if not 320<=a.size<=1080 or a.size%2:
         raise ValueError('短边使用 320 至 1080 的偶数。')
     if a.out.exists():
@@ -445,13 +451,14 @@ def main(argv=None):
         tmp=Path(tmpdir)
         views=load_turn(ff,a.frames,tmp,a.size)
         with ThreadPoolExecutor(max_workers=2) as pool:
-            files=list(pool.map(lambda name:render(ff,views,a.art,name,tmp,w,h),jobs))
+            files=list(pool.map(lambda name:render(ff,views,a.art,name,tmp,w,h,a.music,a.audio),jobs))
         a.out.mkdir()
         for name in jobs:
             for suffix in ('.mp4','.jpg'):
                 (tmp/(name+suffix)).replace(a.out/(name+suffix))
     return {'ok':True,'directory':str(a.out),'movies':files,'size':[w,h],'frames':FPS*DURATION,
-            'fps':FPS,'product_views':len(views),'seconds':DURATION}
+            'fps':FPS,'product_views':len(views),'seconds':DURATION,
+            'music':a.music.name if a.music else None,'voice':a.audio.name if a.audio else None}
 
 
 if __name__=='__main__':

@@ -1,10 +1,8 @@
 """Offline product reel editor. The CLI prints one JSON result for Doubao or MCP."""
 import argparse
-from array import array
 from dataclasses import dataclass
 import hashlib
 import json
-import math
 import os
 from pathlib import Path
 import re
@@ -14,7 +12,6 @@ import subprocess
 import sys
 import tempfile
 import unicodedata
-import wave
 
 if __package__:
     from .source import checked_path, API, CDN, MAX_IMAGE
@@ -103,27 +100,13 @@ def timestamp(frame):
     return f'00:{ms//60000:02}:{ms//1000%60:02},{ms%1000:03}'
 
 
-def soundtrack(path, seconds, bars):
-    """An original plucked keyboard cue, aligned to the cut points. No sample downloads."""
-    rate = 24000
-    notes = [(38, 57, 64, 66, 69), (35, 54, 61, 62, 66), (31, 55, 59, 62, 69), (33, 52, 59, 61, 64)]
-    beat = seconds / bars / 8
-    samples = array('f', [0]) * (rate * seconds)
-    for bar in range(bars):
-        chord = notes[bar % 4]
-        for tick, note, gain in [(0,0,.22), (0,1,.09), (.25,2,.08), (.5,3,.088),
-                                 (2.5,4,.08), (4,0,.14), (5,2,.07), (6,3,.055)]:
-            start = int(rate * (bar * 8 + tick) * beat)
-            omega = 2 * math.pi * 440 * 2 ** ((chord[note] - 69) / 12) / rate
-            for i in range(min(len(samples) - start, int(rate * min(1.65, 4 * beat)))):
-                a = gain * min(1., i/320) * math.exp(-i/(rate*beat*1.1))
-                samples[start+i] += a * (math.sin(omega*i) + .17*math.sin(omega*2.002*i))
-    pcm = array('h', (round(v * 30000) for v in samples))
-    if sys.byteorder == 'big':
-        pcm.byteswap()
-    with wave.open(str(path), 'wb') as out:
-        out.setparams((1, 2, rate, 0, 'NONE', 'NONE'))
-        out.writeframes(pcm.tobytes())
+def bundled_music():
+    # The skill ships its track next to the script. Source checkouts keep it in public/.
+    folder = Path(__file__).resolve().parent
+    paths = [folder/'burst.mp3']
+    if folder.name=='production':
+        paths.append(folder.parent/'public'/'burst.mp3')
+    return next((p for p in paths if not p.is_symlink() and p.is_file() and p.stat().st_size),None)
 
 
 class Editor:
@@ -356,25 +339,28 @@ class Editor:
             last = f'mix{i}'
         duration = self.args.seconds
         graph.append(f'[{last}]tpad=stop_mode=clone:stop_duration=0.2,trim=end_frame={duration*FPS},format=yuv420p[vid]')
-        if self.args.music:
-            args += infile(self.args.music, '-stream_loop','-1')
-        else:
-            soundtrack(self.tmp/'cue.wav', duration, count)
-            args += ['-i','cue.wav']
-        gain = (.18 if self.args.audio else .75) if self.args.music else (.6 if self.args.audio else 2.8)
-        graph.append(f'[{count}:a]aresample=48000,atrim=duration={duration},asetpts=PTS-STARTPTS,volume={gain}[bed]')
-        if self.args.audio:
-            args += infile(self.args.audio)
-            graph += [f'[{count+1}:a]aresample=48000,atrim=duration={duration},asetpts=PTS-STARTPTS[speech]',
-                      '[bed][speech]amix=inputs=2:duration=first:normalize=0[combined]']
-        track = 'combined' if self.args.audio else 'bed'
-        graph.append(f'[{track}]afade=t=in:d=0.08,afade=t=out:st={duration-.55}:d=0.55,'
-                     'alimiter=limit=0.93:level=false:latency=true[aud]')
-        self.run([*args,'-filter_complex',';'.join(graph),'-map','[vid]','-map','[aud]',
+        music, voice = self.args.music, self.args.audio
+        if music:
+            args += infile(music, '-stream_loop','-1')
+            gain = .21 if voice else .95
+            graph.append(f'[{count}:a:0]aresample=48000,atrim=duration={duration},'
+                         f'asetpts=PTS-STARTPTS,volume={gain}[bed]')
+        if voice:
+            args += infile(voice)
+            graph.append(f'[{count+int(bool(music))}:a:0]aresample=48000,atrim=duration={duration},'
+                         'asetpts=PTS-STARTPTS[speech]')
+        if music and voice:
+            graph.append('[bed][speech]amix=inputs=2:duration=first:normalize=0[combined]')
+        audio_args = ['-an']
+        if music or voice:
+            track = 'combined' if music and voice else 'bed' if music else 'speech'
+            graph.append(f'[{track}]afade=t=in:d=0.04,afade=t=out:st={duration-.35}:d=0.35,'
+                         'alimiter=limit=0.93:level=false:latency=true[aud]')
+            audio_args = ['-map','[aud]','-c:a','aac','-ar','48000','-ac','2','-b:a','160k']
+        self.run([*args,'-filter_complex',';'.join(graph),'-map','[vid]',*audio_args,
                   '-map_metadata','-1','-t',str(duration),'-c:v','libx264','-threads','4',
                   '-pix_fmt','yuv420p','-colorspace','bt709','-color_range','tv',
-                  '-preset','fast','-crf','18','-movflags','+faststart','-c:a','aac',
-                  '-ar','48000','-ac','2','-b:a','160k',str(video)],timeout=600)
+                  '-preset','fast','-crf','18','-movflags','+faststart',str(video)],timeout=600)
 
     def export(self, out):
         clips = self.collect()
@@ -400,7 +386,7 @@ class Editor:
         self.mix(count,cuts,fade,video)
         _, meta = self.run(['-xerror','-i',str(video),'-progress','pipe:2','-f','null','-'],verbose=True)
         frames = re.findall(r'^frame=(\d+)\s*$',meta,re.M)
-        if not frames or int(frames[-1])!=FPS*a.seconds or 'Video: h264' not in meta or 'Audio: aac' not in meta:
+        if not frames or int(frames[-1])!=FPS*a.seconds or 'Video: h264' not in meta or ('Audio: aac' in meta)!=bool(a.music or a.audio):
             raise ValueError('成片复核未通过，请更换损坏素材后重试。')
         self.run(['-ss','0.35','-i',str(video),'-frames:v','1','-q:v','2',str(out/'cover.jpg')])
         picks = '+'.join(f'eq(n\\,{(cuts[i]+cuts[i+1])//2})' for i in range(count))
@@ -409,7 +395,7 @@ class Editor:
         (out/'captions.srt').write_text(''.join(srt),encoding='utf-8')
         manifest = {'product':a.name, 'duration':a.seconds, 'width':self.w, 'height':self.h,
                     'fps':FPS,'frames':int(frames[-1]), 'transition_frames':fade,
-                    'music':a.music.name if a.music else 'local-synth','voice':a.audio.name if a.audio else None,
+                    'music':a.music.name if a.music else None,'voice':a.audio.name if a.audio else None,
                     'shots':trace, 'warnings':self.warnings,'sha256':digest([video])}
         (out/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n',encoding='utf8')
         return manifest
@@ -424,7 +410,9 @@ def main(argv=None):
     parser.add_argument('--frames',type=local,help='旋转帧目录，默认读取素材目录下的 frames')
     parser.add_argument('--background',type=local,help='已核对的配景目录')
     parser.add_argument('--scene',action='append',default=[],help='仅选用指定配景文件名，可重复')
-    parser.add_argument('--music',type=local,help='配乐文件')
+    tracks = parser.add_mutually_exclusive_group()
+    tracks.add_argument('--music',type=local,help='本地配乐文件，优先于随包音乐')
+    tracks.add_argument('--no-music',action='store_true',help='关闭配乐，保留指定的旁白')
     parser.add_argument('--audio',type=local,help='旁白文件')
     parser.add_argument('--font',type=local,help='自选字体')
     parser.add_argument('--seconds',type=int,default=15,help='成片秒数，范围 4–60')
@@ -437,6 +425,8 @@ def main(argv=None):
         raise ValueError('请使用 4–60 秒，短边为 320–1440 内的偶数。')
     if not 1 <= len(a.name) <= 32 or len(a.line)>min(8,a.seconds//2) or any(not 1<=len(t)<=60 for t in a.line):
         raise ValueError('商品名请用 1–32 个字。字幕每句 1–60 个字，每句至少留 2 秒，最多 8 句。')
+    if not a.no_music and not a.music:
+        a.music = bundled_music()
     for p in [a.music,a.audio]:
         if p and (not p.is_file() or p.suffix.lower() not in AUDIO):
             raise ValueError('请指定有效的本地音频文件。')
@@ -452,7 +442,8 @@ def main(argv=None):
         for path in out.iterdir():
             path.replace(a.out/path.name)
     return {'ok':True, 'directory':str(a.out), 'video':str(a.out/'video.mp4'),
-            'seconds':a.seconds,'shots':len(result['shots']),'warnings':result['warnings']}
+            'seconds':a.seconds,'shots':len(result['shots']),'warnings':result['warnings'],
+            'music':result['music'],'voice':result['voice']}
 
 
 if __name__=='__main__':

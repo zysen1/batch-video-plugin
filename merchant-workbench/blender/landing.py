@@ -1,10 +1,11 @@
-"""Render a five-second CGI landing and product reveal using merchant.py's product.glb.
+"""Render a CGI landing and product reveal using merchant.py's product.glb.
 
 python3 blender/landing.py --product ./output/nova --out ./output/landing --plates
 For an offline draft add --width 360 --height 640 --fps 16 --samples 2.
-The GLB is packed into the animated .blend. FFmpeg encodes the scene without audio.
+The GLB is packed into the animated .blend. The MP4 optionally uses a local music file.
 """
 import argparse
+import json
 import math
 import os
 from pathlib import Path
@@ -39,6 +40,10 @@ parser.add_argument('--out',type=Path,required=True,help='Empty destination')
 parser.add_argument('--width',type=int,default=540)
 parser.add_argument('--height',type=int,default=960)
 parser.add_argument('--fps',type=int,default=24)
+parser.add_argument('--seconds',type=int,choices=(5,6),default=6,help='Duration, including product reveal')
+audio=parser.add_mutually_exclusive_group()
+audio.add_argument('--music',type=Path,help='Local MP3, M4A, AAC, OGG, WAV or FLAC track')
+audio.add_argument('--no-music',action='store_true',help='Keep the video silent')
 parser.add_argument('--samples',type=int,default=3)
 parser.add_argument('--proof',action='store_true',help='Render only key stills for visual review')
 parser.add_argument('--plates',action='store_true',help='Also render empty.jpg and smoke.jpg for overlay previews')
@@ -46,6 +51,19 @@ argv = sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else sys.argv[1:]
 p = parser.parse_args(argv)
 out = p.out.expanduser().resolve()
 asset = p.product.expanduser().resolve()/'product.glb'
+audio_formats={'.mp3':'mp3','.m4a':'mov','.aac':'aac','.wav':'wav','.ogg':'ogg','.flac':'flac'}
+music=None
+if p.music:
+    music=p.music.expanduser().resolve()
+    if not music.is_file() or music.suffix.lower() not in audio_formats:
+        parser.error('请选择已有的本地 MP3、M4A、AAC、WAV、OGG 或 FLAC 音频文件。')
+elif not p.no_music:
+    folder=Path(__file__).resolve().parent
+    candidates=[folder/'burst.mp3']
+    if folder.name=='blender':
+        candidates.append(folder.parent/'public'/'burst.mp3')
+    music=next((path for path in candidates if not path.is_symlink() and path.is_file()
+                and path.stat().st_size),None)
 if not asset.is_file():
     parser.error('先用 merchant.py 创建商品模型，再指定其输出目录。')
 if out.exists() and (not out.is_dir() or any(out.iterdir())):
@@ -60,7 +78,7 @@ except ImportError:
 from mathutils import Vector
 import bmesh
 
-ffmpeg = os.environ.get('FFMPEG') or shutil.which('ffmpeg')
+ffmpeg = os.environ.get('FFMPEG') or os.environ.get('IMAGEIO_FFMPEG_EXE') or shutil.which('ffmpeg')
 if not ffmpeg:
     try:
         import imageio_ffmpeg
@@ -68,6 +86,26 @@ if not ffmpeg:
     except ImportError:
         sys.exit('请安装 FFmpeg 并指定 FFMPEG 路径。')
 
+def ff(*arguments):
+    return subprocess.run([ffmpeg,'-hide_banner','-v','error','-nostdin','-y',*map(str,arguments)],
+                          stdout=subprocess.PIPE,check=True).stdout
+
+def soundtrack(path,seconds):
+    if not path:
+        return ['-map','0:v:0','-an']
+    source=['-protocol_whitelist','file','-f',audio_formats[path.suffix.lower()]]
+    # Check the actual local stream before starting the long render.
+    try:
+        ff(*source,'-i',path,'-map','0:a:0','-t','0.3','-f','null','-')
+    except subprocess.CalledProcessError:
+        sys.exit('无法读取配乐文件，请检查音频或用 --no-music 输出静音片。')
+    return [*source,'-stream_loop','-1','-i',path,'-map','0:v:0','-map','1:a:0',
+            '-af',f'aresample=48000,atrim=duration={seconds},asetpts=PTS-STARTPTS,'
+                  f'afade=t=in:d=0.04,afade=t=out:st={seconds-.35}:d=0.35,'
+                  'alimiter=limit=0.93:level=false:latency=true',
+            '-c:a','aac','-b:a','160k','-ar','48000','-ac','2']
+
+tracks=soundtrack(music,p.seconds) if not p.proof else []
 random.seed(421)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
@@ -76,6 +114,8 @@ sc.render.use_persistent_data = True
 sc.cycles.samples = p.samples
 sc.cycles.max_bounces = 2
 sc.cycles.use_denoising = True
+if hasattr(sc.cycles,'denoising_quality') and p.samples<=3:
+    sc.cycles.denoising_quality = 'FAST'
 sc.render.resolution_x = p.width
 sc.render.resolution_y = p.height
 sc.render.resolution_percentage = 100
@@ -83,7 +123,7 @@ sc.render.image_settings.file_format = 'PNG'
 sc.render.image_settings.color_mode = 'RGB'
 sc.render.image_settings.compression = 10
 sc.render.fps = p.fps
-sc.frame_start, sc.frame_end = 1, p.fps*5
+sc.frame_start, sc.frame_end = 1, p.fps*p.seconds
 sc.view_settings.view_transform = 'AgX'
 sc.view_settings.look = 'AgX - Medium High Contrast'
 sc.world = bpy.data.worlds.new('Atmosphere')
@@ -194,7 +234,7 @@ tree.links.new(coord.outputs['Generated'],separate.inputs[0])
 tree.links.new(separate.outputs['Z'],ramp.inputs[0])
 tree.links.new(ramp.outputs[0],emission.inputs[0])
 tree.links.new(emission.outputs[0],tree.nodes['Material Output'].inputs['Surface'])
-for pos,col in [(0,(1,.35,.11)),(.16,(1,.58,.3)),(.25,(.59,.62,.72)),(.47,(.14,.32,.6)),(.82,(.025,.092,.25))]:
+for pos,col in [(0,(1,.27,.08)),(.16,(1,.50,.22)),(.25,(.49,.55,.73)),(.47,(.075,.24,.58)),(.82,(.018,.054,.19))]:
     x=ramp.color_ramp.elements.new(pos) if pos else ramp.color_ramp.elements[0]
     x.color=(*col,1)
 ramp.color_ramp.elements[-1].color=(.015,.04,.1,1)
@@ -328,15 +368,16 @@ for f in range(sc.frame_start,sc.frame_end+1):
         radius=.0001+size*(u**.42)*(1-ease((t-2.35)/1.82))
         animate(c,location=(distance*cos(a),distance*sin(a),radius*(.53+u*.67)),
                 scale=(radius*1.46,radius,radius*.86),rotation_euler=(a+u,a-u,0))
-    spin=ease((t-2.35)/2.32)
-    z=5.1+.13*sin(t*4) if not flight else -80
+    spin=ease((t-2.35)/(p.seconds-2.73))
+    settle=ease((t-2.43)/.72)
+    z=sz*hero_scale*.5+.12+.41*(1-settle)+.055*sin(t*4) if not flight else -80
     animate(product,location=(0,0,z),scale=(hero_scale,)*3,
             rotation_euler=(.035,.15*sin(spin*pi),-tau*(1-spin)))
-    animate(flash.data,energy=168000*math.exp(-((t-2.32)/.083)**2))
+    animate(flash.data,energy=98000*math.exp(-((t-2.32)/.071)**2))
     angle=.26*(1-ease(t/2.2))
-    distance=(18.9+2*(1-ease(t/2.2))-2.55*ease((t-2.4)/2.45))*max(1,.5625*p.height/p.width)
+    distance=(18.9+2*(1-ease(t/2.2))-2.55*ease((t-2.4)/(p.seconds-2.58)))*max(1,.5625*p.height/p.width)
     pos=Vector((distance*sin(angle),-distance*cos(angle),4.27+altitude*.84+1.85*ease(t/2.1)))
-    aim=Vector((0,0,5.04+altitude*.885))
+    aim=Vector((0,0,5.04+altitude*.885+(sz*hero_scale*.5-4.89)*settle))
     animate(camera,location=pos,rotation_euler=(aim-pos).to_track_quat('-Z','Y').to_euler())
 
 frames=out/'frames'
@@ -351,21 +392,32 @@ if bpy.context.screen:
             area.spaces.active.shading.color_type='TEXTURE'
 bpy.ops.file.pack_all()
 bpy.ops.wm.save_as_mainfile(filepath=str(out/'landing.blend'),compress=True)
-keyframes=[1,round(p.fps*.9),round(p.fps*1.61),round(p.fps*2.08),round(p.fps*2.62),round(p.fps*4.9)]
+keyframes=[1,round(p.fps*.9),round(p.fps*1.61),round(p.fps*2.08),
+           round(p.fps*2.62),round(p.fps*(p.seconds-.1))]
 def still(k):
     return frames/f'{k:04d}.png'
 for k in keyframes if p.proof else range(1,sc.frame_end+1):
     sc.frame_set(k)
     sc.render.filepath=str(still(k))
     bpy.ops.render.render(write_still=True)
-def encode(*arguments):
-    subprocess.run([ffmpeg,'-v','error','-nostdin','-y',*map(str,arguments)],check=True)
-encode('-i',still(keyframes[2]),'-frames:v','1','-q:v','2',out/'poster.jpg')
-encode('-i',still(keyframes[2]),'-i',still(keyframes[-1]),'-filter_complex','hstack=inputs=2',
-       '-frames:v','1','-q:v','2',out/'preview.jpg')
+ff('-i',still(keyframes[2]),'-frames:v','1','-q:v','2',out/'poster.jpg')
+ff('-i',still(keyframes[2]),'-i',still(keyframes[-1]),'-filter_complex','hstack=inputs=2',
+   '-frames:v','1','-q:v','2',out/'preview.jpg')
 if not p.proof:
-    encode('-framerate',p.fps,'-start_number','1','-i',frames/'%04d.png','-c:v','libx264',
-           '-pix_fmt','yuv420p','-crf','17','-movflags','+faststart',out/'landing.mp4')
+    movie=out/'landing.mp4'
+    ff('-framerate',p.fps,'-start_number','1','-i',frames/'%04d.png',*tracks,'-map_metadata','-1',
+       '-c:v','libx264','-pix_fmt','yuv420p','-crf','16','-t',p.seconds,'-movflags','+faststart',movie)
+    check=ff('-xerror','-nostats','-progress','pipe:1','-i',movie,'-map','0:v:0',
+             *(['-map','0:a:0'] if music else []),'-f','null','-')
+    counts=[int(line.split(b'=')[1]) for line in check.splitlines() if line.startswith(b'frame=')]
+    if not counts or counts[-1]!=sc.frame_end:
+        sys.exit('成片未完整解码，请检查原始帧。')
+    ff('-i',movie,'-vf',f'fps=6/{p.seconds},scale=288:-2,tile=3x2','-frames:v','1','-q:v','2',
+       out/'landing.jpg')
+    manifest={'video':movie.name,'source':asset.name,'frames':counts[-1],'duration':p.seconds,
+              'width':p.width,'height':p.height,'fps':p.fps,'blender':bpy.app.version_string,
+              'music':music.name if music else None}
+    (out/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
 if p.plates:
     # The animated project was saved before changing visibility for the two clean plates.
     for root in (rocket,product):
@@ -373,7 +425,7 @@ if p.plates:
             item.hide_render=True
     sc.render.image_settings.file_format='JPEG'
     sc.render.image_settings.quality=95
-    for t,name in ((4.8125,'empty'),(2.5,'smoke')):
+    for t,name in ((p.seconds-.1875,'empty'),(2.5,'smoke')):
         sc.frame_set(1+round(p.fps*t))
         sc.render.filepath=str(out/(name+'.jpg'))
         bpy.ops.render.render(write_still=True)

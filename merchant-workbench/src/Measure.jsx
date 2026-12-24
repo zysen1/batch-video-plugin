@@ -90,6 +90,24 @@ const settingsFor = (product, market) => ({
   content: 'bungee_a',
 })
 
+// The landing page is copied into a public campaign URL and the saved project.
+// Don't keep credentials in either location, including signed private links.
+function privateLanding(value) {
+  try {
+    const url = new URL(text(value))
+    const keys = [...url.searchParams.keys(), ...new URLSearchParams(url.hash.slice(1)).keys()]
+    return Boolean(
+      url.username ||
+        url.password ||
+        keys.some((name) =>
+          /(?:^|[_-])(?:token|password|passwd|signature|secret|credential|api[-_]?key|session|auth)$/i.test(name),
+        ),
+    )
+  } catch {
+    return false
+  }
+}
+
 // Existing product/variant parameters and the fragment survive. Replace all old
 // campaign tags together to avoid accidentally reusing an earlier campaign ID.
 export function buildTrackingUrl(landing, settings) {
@@ -99,7 +117,7 @@ export function buildTrackingUrl(landing, settings) {
   } catch {
     throw new Error('请填写完整的 HTTPS 商品链接')
   }
-  if (url.protocol !== 'https:' || url.username || url.password)
+  if (url.protocol !== 'https:' || privateLanding(landing))
     throw new Error('请使用不含登录信息的 HTTPS 商品链接')
   if (/(^|\.)(amazon\.(com|co\.uk|de|co\.jp)|amzn\.to|a\.co)$/i.test(url.hostname))
     throw new Error('Amazon 商品请使用站点提供的归因链接，在这里录入回传结果。')
@@ -474,7 +492,13 @@ function Tracking({ settings, set, landing, record, toast, hostCopy, variants, h
         独立站商品页
         <input
           value={landing}
-          onChange={(e) => set('landing', e.target.value)}
+          onChange={(e) => {
+            if (privateLanding(e.target.value)) {
+              set('landing', '')
+              return toast('链接含登录信息或临时密钥，未保存。请使用公开商品页')
+            }
+            set('landing', e.target.value)
+          }}
           placeholder="https://shop.example/products/ve-01"
           type="url"
         />

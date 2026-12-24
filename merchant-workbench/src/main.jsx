@@ -8,6 +8,7 @@ import { createRoot } from 'react-dom/client'
 import {
   Globe2,
   ArrowRight,
+  ArrowUpRight,
   Box,
   Plus,
   ChevronRight,
@@ -68,6 +69,7 @@ import Studio from './Studio'
 import Social from './Social'
 import Measure, { buildTrackingUrl, variantTags } from './Measure'
 import './style.css'
+import './film-guide.css'
 import { Week, Writer, Tasks, Service, taskTitles } from './Marketing.jsx'
 import { services, writers, listingPrice, switchListing } from './marketing.js'
 import AdCoach from './AdCoach.jsx'
@@ -460,7 +462,13 @@ function App({ boot }) {
     area('cut-' + active + '-' + market).update((v) => ({ ...v, label: title.slice(0, 52) }))
     session.recipe = recipe
     area('studio-' + active + '-' + market).update(recipe)
-    if (sceneRequest) return createScene({ name: '3D 转台', src: frames[0], frames }, sceneRequest, '', title)
+    if (sceneRequest)
+      return createScene(
+        { name: '3D 转台', src: frames[0], frames },
+        sceneRequest,
+        sceneRequest.customHook || '',
+        title,
+      )
     const shot = { name: '3D 转台', src: frames[0], frames }
     if (session.result) URL.revokeObjectURL(session.result.url)
     session.result = null
@@ -481,8 +489,9 @@ function App({ boot }) {
       ? stored
       : null
   function createScene(item, sc, hook = '', label = '') {
+    session.source = { sc, topic, channel, hook, model: !!item.frames }
+    session.recipe = recipe
     session.auto = true
-    session.track = null
     if (session.result) URL.revokeObjectURL(session.result.url)
     for (const v of session.items || []) if (v.file) URL.revokeObjectURL(v.src)
     session.result = null
@@ -491,6 +500,7 @@ function App({ boot }) {
     area('cut-' + active + '-' + market).update((v) => ({
       ...v,
       scene: sc.id,
+      signature: (label || product.brand || '').slice(0, 32),
       hook: (hook || sc[market === 'DE' ? 'de' : market === 'JP' ? 'ja' : 'en']).slice(0, 56),
       label: (label || product.enName || product.brand || product.name).slice(0, 52),
       seconds: 6,
@@ -653,6 +663,7 @@ function App({ boot }) {
               value={market}
               items={markets}
               onChange={(m) => {
+                requestScene(null)
                 patch({ market: m, products: products.map((p) => switchListing(p, market, m)) })
                 setTracking(null)
                 T(null)
@@ -735,7 +746,11 @@ function App({ boot }) {
           {page !== 'projects' && (
             <button className="flat pick" onClick={() => M({ id: 'switch' })}>
               <Package />
-              {product.brand} {product.name}
+              <span
+                style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}
+              >
+                {product.brand} {product.name}
+              </span>
               <ChevronDown />
             </button>
           )}
@@ -751,6 +766,7 @@ function App({ boot }) {
           {embedded && <Recent {...historyProps} compact />}
           <Live
             {...base}
+            {...area('live-' + market)}
             choose={(id, topic) => inspiration(scenes.find((sc) => sc.id === id) || scenes[0], topic)}
           />
           <section className="sec inspire">
@@ -872,7 +888,8 @@ function App({ boot }) {
       {page === 'library' && <Library {...library} />}
       {page === 'studio' && (
         <Studio
-          key={active}
+          key={key}
+          onRecipe={area('studio-' + active + '-' + market).update}
           {...base}
           addImage={addImage}
           useSpin={useSpin}
@@ -888,6 +905,17 @@ function App({ boot }) {
           openTask={openTask}
           selectedCopy={selectedCopy}
           {...area('operations-' + active + '-' + market)}
+        />
+      )}
+      {page === 'cut' && session.style && session.source && (
+        <FilmGuide
+          {...session.source}
+          open={open}
+          brand={session.recipe?.brand}
+          back={() => {
+            const { sc, topic, channel } = session.source
+            create(channel, sc, topic)
+          }}
         />
       )}
       {page === 'cut' && (
@@ -907,8 +935,8 @@ function App({ boot }) {
           {...area(creativeKey)}
           createScene={createScene}
           recipe={recipe}
-          requestScene={() => {
-            requestScene(scene)
+          requestScene={(customHook) => {
+            requestScene({ ...scene, customHook })
             go('studio')
           }}
 
@@ -1680,6 +1708,55 @@ function Library({ product: p, market, go, ask, M, downloadImage, toast, addImag
     </>
   )
 }
+function FilmGuide({ sc, topic, open, brand, back, model }) {
+  const manual = topic?.kind === 'manual'
+  const when = topic?.published_at && new Date(topic.published_at)
+  const stamp =
+    when && Number.isFinite(when.getTime())
+      ? when.toLocaleString('zh-CN', {
+          month: 'numeric',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        })
+      : ''
+  const origin = manual ? '自带灵感' : topic?.kind === 'social' ? '社媒话题' : '视频发布'
+  return (
+    <section className="film-guide" aria-label="同款短片">
+      <div className="film-order">
+        <b>{sc.title}</b>
+        <ChevronRight />
+        <span>{back && !model ? '商品图' : brand ? '3D · ' + brand : '3D 包装'}</span>
+        <ChevronRight />
+        <b>6 秒竖屏</b>
+        {back && (
+          <button className="textBtn" onClick={back}>
+            回到分镜
+          </button>
+        )}
+      </div>
+      {topic && (
+        <details className="film-source" open={!back}>
+          <summary>
+            <span>
+              {origin} {stamp}
+            </span>
+            <span dir="auto">{topic.title}</span>
+          </summary>
+          <div>
+            {topic.idea || sc.action} · 事件日期待核实
+            {!manual && safeUrl(topic.url) && (
+              <button className="textBtn" onClick={() => open(topic.url)}>
+                查看来源 <ArrowUpRight />
+              </button>
+            )}
+          </div>
+        </details>
+      )}
+    </section>
+  )
+}
 function Creative({
   product,
   market,
@@ -1688,6 +1765,7 @@ function Creative({
   requestScene,
   toast,
   scene: sc,
+  open,
   channel: ch,
   topic,
   ask,
@@ -1709,7 +1787,7 @@ function Creative({
     if (working) return
     if (photo && product.images.length)
       return createScene({ name: '商品图', src: product.images[0] }, sc, hook)
-    if (!canModel) return requestScene()
+    if (!canModel) return requestScene(hook)
     job.current = new AbortController()
     progress(1)
     try {
@@ -1724,7 +1802,11 @@ function Creative({
   }
   // Remember the merchant's changes by product, market, reference and channel.
   const sec = [10, 15, 30].includes(state.sec) ? state.sec : 15
-  const group = JSON.stringify([sc.title, topic?.url || '', ch])
+  const group = JSON.stringify([
+    sc.title,
+    topic?.kind === 'manual' ? 'manual:' + topic.title : topic?.url || '',
+    ch,
+  ])
   const hook = typeof state.hooks?.[group] === 'string' ? state.hooks[group] : ''
   const edits = state.edits || {}
   const landing =
@@ -1764,10 +1846,10 @@ function Creative({
   const en = sc[market === 'DE' ? 'de' : market === 'JP' ? 'ja' : 'en']
   return (
     <>
+      <FilmGuide sc={sc} topic={topic} open={open} brand={recipe?.brand} />
       <div className="createHint">
         <span>
-          {isDemo(product) ? '试用示例商品' : '已带入 ' + product.sku} · {sec} 秒分镜 +{' '}
-          {isDemo(product) ? locale[market] + '文案' : '文案草稿，交给豆包转为' + locale[market]}
+          {isDemo(product) ? '示例商品' : product.name} · 6 秒样片 · {sec} 秒分镜与{locale[market]}文案草稿
         </span>
         {isDemo(product) ? (
           <button className="textBtn" onClick={() => M({ id: 'new', next: 'creative' })}>
@@ -1783,7 +1865,10 @@ function Creative({
       </div>
       <div className="createGrid">
         <div>
-          <div className="preview">
+          <div
+            className={'preview' + (sc.id === 'rocket' ? ' rocket-art' : '')}
+            style={sc.id === 'rocket' ? { '--still': 'url(' + art(sc.id) + ')' } : undefined}
+          >
             <img src={art(sc.id)} />
             {topic && <span className="sampleLabel">示意图 · {sc.title}</span>}
             <button
@@ -1802,7 +1887,7 @@ function Creative({
             </button>
           </div>
           <div className="ws-path">
-            <button disabled={!!working} onClick={requestScene}>
+            <button disabled={!!working} onClick={() => requestScene(hook)}>
               调整 3D 包装
             </button>
             {canModel && product.images.length > 0 && (
@@ -1836,7 +1921,7 @@ function Creative({
                 onClick={() =>
                   ask(
                     '剪映精剪成片',
-                    '先检查剪映插件本轮实际工具和权限。由我指定原片或从当前任务已产出的素材中取片，按以下分镜做剪映可编辑工程，主轨、商品叠加、字幕、音乐分开。不要上传未明确授权的文件。返回实际可打开的草稿和抽检结果，没有工具时使用本工作台 exportdesk-shot-lab 技能在本地剪片。\n' +
+                    '先检查剪映插件本轮实际工具和权限。由我指定原片或从当前任务已产出的素材中取片，按以下分镜做剪映可编辑工程，主轨、商品叠加、字幕、音乐分开。不要上传未明确授权的文件。返回实际可打开的草稿和抽检结果，没有工具时使用本工作台 spotdesk-shot-lab 技能在本地剪片。\n' +
                       value,
                   )
                 }
@@ -1860,16 +1945,6 @@ function Creative({
               </button>
             ))}
           </div>
-          {topic && (
-            <details open className="referenceNote">
-              <summary>参考来源与建议拍法</summary>
-              <p className="hint">
-                {topic.title}
-                <br />
-                {topic.idea}
-              </p>
-            </details>
-          )}
           <div className="duo">
             <label className="field">
               渠道
@@ -1965,7 +2040,7 @@ function Creative({
               onClick={() =>
                 ask(
                   '制作' + sec + '秒' + platforms[ch] + '短片',
-                  `请按这版分镜制作${sec}秒短片。先核对商品图与标志，保持真实比例和颜色，把示例语句和所有字幕适配为${locale[market]}。高危动作使用原创合成镜头。必须先检查本轮实际可用的工具与工作台技能。使用 exportdesk-shot-lab，场景编号 ${sc.id}。有模型且需要本机成片时优先使用随包 scenes.py 或 landing.py，按实际时长交付。用户要完整的 ${sec} 秒版本时按分镜制作各段，有原片时优先使用已连接的剪映做分轨剪辑和字幕。需要原创场景时可优先使用已授权的即梦，或用 LibTV 预演。调用需消耗额度的能力前说明预计用量并等待确认。缺少授权或额度时，交付逐镜提示词、时间轴、可保存的 SRT 和发布文案，明确缺失项。给出对应落地页首屏与一条可测的行动号召。\n${value}`,
+                  `请按这版分镜制作${sec}秒短片。先核对商品图与标志，保持真实比例和颜色，把示例语句和所有字幕适配为${locale[market]}。高危动作使用原创合成镜头。必须先检查本轮实际可用的工具与工作台技能。使用 spotdesk-shot-lab，场景编号 ${sc.id}。有模型且需要本机成片时优先使用随包 scenes.py 或 landing.py，按实际时长交付。用户要完整的 ${sec} 秒版本时按分镜制作各段，有原片时优先使用已连接的剪映做分轨剪辑和字幕。需要原创场景时可优先使用已授权的即梦，或用 LibTV 预演。调用需消耗额度的能力前说明预计用量并等待确认。缺少授权或额度时，交付逐镜提示词、时间轴、可保存的 SRT 和发布文案，明确缺失项。给出对应落地页首屏与一条可测的行动号召。\n${value}`,
                   true,
                 )
               }

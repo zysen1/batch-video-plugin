@@ -58,6 +58,8 @@ export function Cut({
     fill: false,
     dark: false,
     sound: true,
+    energy: true,
+    signature: (session.recipe?.brand || p.brand || '').slice(0, 32),
     label: (p.enName || p.brand || (/^(待识别商品|新商品)/.test(p.name) ? '' : p.name)).slice(0, 52),
     cta: { DE: 'Mehr erfahren', JP: '詳しく見る' }[market] || 'See details',
     ...state,
@@ -124,11 +126,26 @@ export function Cut({
     if (example && items.some((i) => i.file)) return replaceProduct()
     ask(
       search ? '找配景并剪片' : '用本地素材精剪',
-      '调用本工作台的短片制作技能 exportdesk-shot-lab。按以下要求实际制作文件，不能只给脚本。' +
+      '调用本工作台的短片制作技能 spotdesk-shot-lab。按以下要求实际制作文件，不能只给脚本。' +
         (search
           ? '根据该商品先检索有明确商用许可的相关场景，保存到本次本地项目的独立配景目录，记录原始链接、作者、授权范围和日期。不得用网络同类产品代替商品。'
           : '仅使用本次提交的商品资料和我明确选择的文件。工作台的本地视频不会自动随消息发送。') +
         '缺少实拍时，询问我选择素材目录、补充产品图或使用参数化包装示意模型。不要查找无关文件。用随包 cut.py 完成剪辑、字幕、封面并抽帧复核，返回可打开的成片和素材清单。' +
+        (active
+          ? '当前主题 ' +
+            theme.title +
+            '，开场字幕 ' +
+            JSON.stringify(o.hook || '') +
+            '。使用' +
+            (o.energy === false ? '简约' : '炫彩') +
+            '风格。'
+          : '') +
+        (active && session.recipe?.print === 'label'
+          ? '请让我提供原始贴图。' +
+            (session.recipe.wrap
+              ? '整圈贴图，使用 --label 和 --wrap，中心朝前。'
+              : '正面标签，使用 --label，不加 --wrap。')
+          : '') +
         '画幅 ' +
         o.ratio +
         '，时长 ' +
@@ -140,13 +157,17 @@ export function Cut({
         '，结尾 ' +
         JSON.stringify(o.cta) +
         '。' +
-        (o.sound ? '配乐仅使用已授权文件或自行合成。' : '静音。'),
+        (o.sound
+          ? track
+            ? '请先让我提供已授权的自选音轨，用 --music 指定该文件。'
+            : '使用技能随附的 burst.mp3。音轨缺失时导出无声视频。'
+          : '使用 --no-music 导出无声视频。'),
       true,
     )
   }
   const first = items[0]
   return (
-    <section className="ws-cut">
+    <section className="ws-cut" data-ready={!!output}>
       <div className="ws-stage">
         <div
           className={'ws-view ' + (o.dark ? 'ws-night' : '')}
@@ -327,8 +348,15 @@ export function Cut({
             </label>
             {active ? (
               <label>
-                镜头
-                <input value={theme.title} readOnly />
+                动效风格
+                <select
+                  aria-label="动效风格"
+                  value={o.energy === false ? 'simple' : 'vivid'}
+                  onChange={(e) => change({ energy: e.target.value === 'vivid' })}
+                >
+                  <option value="vivid">炫彩</option>
+                  <option value="simple">简约</option>
+                </select>
               </label>
             ) : (
               <label>
@@ -368,10 +396,28 @@ export function Cut({
             </label>
           </div>
           {active && (
-            <label className="ws-hook">
-              开头字幕
-              <input value={o.hook || ''} maxLength={56} onChange={(e) => change({ hook: e.target.value })} />
-            </label>
+            <div className={o.energy === false ? 'ws-hook' : 'ws-text'}>
+              <label>
+                开头字幕
+                <input
+                  value={o.hook || ''}
+                  maxLength={56}
+                  placeholder="留空则隐藏"
+                  onChange={(e) => change({ hook: e.target.value })}
+                />
+              </label>
+              {o.energy !== false && (
+                <label>
+                  品牌名
+                  <input
+                    value={o.signature || ''}
+                    maxLength={32}
+                    placeholder="留空则隐藏"
+                    onChange={(e) => change({ signature: e.target.value })}
+                  />
+                </label>
+              )}
+            </div>
           )}
           <div className="ws-audio">
             <label>

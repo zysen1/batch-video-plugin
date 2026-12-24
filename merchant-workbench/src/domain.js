@@ -118,7 +118,9 @@ export function board(p, s, market, ch, sec, hook, topic) {
   }
   return [
     `${p.brand} ${p.name}  /  ${s.title}  /  ${platforms[ch]} · ${markets[market]} · ${sec}s · ${ch === 'x' || ch === 'reddit' ? '1:1' : '9:16'}`,
-    topic ? `灵感线索  ${topic.title}\n来源  ${topic.url}（仅参考创意结构）` : '',
+    topic
+      ? `灵感线索  ${topic.title}\n来源  ${topic.kind === 'manual' ? '商家提供 · 事件未核实' : topic.url}（仅参考创意结构）`
+      : '',
     ...lines,
     `${platforms[ch]} 文案初稿\n${captions[ch]}`,
     '制作检查  核对标志、尺寸、音乐和画面授权。高风险动作使用合成画面。发布前复核商品事实和目标语言。',

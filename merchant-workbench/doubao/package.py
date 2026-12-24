@@ -51,6 +51,7 @@ def safe_files(root):
 def update_shared():
     for source, skill, dest in [
         ('blender/merchant.py','product-studio','scripts'),
+        ('public/burst.mp3','shot-lab','scripts'),
         ('production/cut.py','shot-lab','scripts'),
         ('production/source.py','shot-lab','scripts'),
         ('blender/landing.py','shot-lab','scripts'),
@@ -62,7 +63,7 @@ def update_shared():
         ('data/channels.json','store-launch','references'),
         ('data/channels.json','account-review','references'),
     ]:
-        put(SKILLS / ('exportdesk-' + skill) / dest / Path(source).name, (ROOT / source).read_bytes())
+        put(SKILLS / ('spotdesk-' + skill) / dest / Path(source).name, (ROOT / source).read_bytes())
 
 
 class Resources(HTMLParser):
@@ -128,7 +129,7 @@ def prepare(with_web=True, folder=ROOT / 'native-build'):
     require(len(skill_names)==8, '本工作台应提供 8 个技能')
     chat = {}
     chat_meta = json.loads(encode(meta))
-    chat_meta['name'] = 'exportdesk-chat'
+    chat_meta['name'] = 'spotdesk-chat'
     chat_ext = chat_meta['extensions']['com.doubao']
     chat_ext.pop('banner', None)
     chat_ext['displayName'] = {'zh':'跨境营销助手','en':'Cross-border Marketing Assistant'}
@@ -137,9 +138,9 @@ def prepare(with_web=True, folder=ROOT / 'native-build'):
         if path == Path('plugin.json'):
             data = encode(chat_meta)
         if path.parts[0] == 'skills':
-            path = Path('skills') / path.parts[1].replace('exportdesk-', 'exportdesk-chat-',1) / Path(*path.parts[2:])
+            path = Path('skills') / path.parts[1].replace('spotdesk-', 'spotdesk-chat-',1) / Path(*path.parts[2:])
             if path.name == 'SKILL.md':
-                data = data.replace(b'exportdesk-',b'exportdesk-chat-')
+                data = data.replace(b'spotdesk-',b'spotdesk-chat-')
         chat[path] = data
         put(CHAT/path,data)
     if with_web:

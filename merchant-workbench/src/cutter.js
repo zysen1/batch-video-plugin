@@ -1,4 +1,5 @@
 import { sceneFrame } from './motion.js'
+import { kineticFrame } from './kinetic.js'
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer'
 
 const FPS = 24,
@@ -111,6 +112,10 @@ async function paint(ctx, list, o, t, signal) {
     ctx.drawImage(frame, (w - dw) / 2, y, dw, dh)
     ctx.restore()
   }
+  if (o.plates && o.energy !== false) {
+    kineticFrame(ctx, o, t, w, h, o.pulses?.[Math.floor(t * FPS)] || 0)
+    return
+  }
   const end = !!o.cta && t >= o.seconds - Math.min(2.5, o.seconds * 0.29)
   const str = (
     end
@@ -137,35 +142,62 @@ async function paint(ctx, list, o, t, signal) {
 }
 async function soundtrack(o, seconds) {
   if (!o.sound) return null
-  const data = new Float32Array(seconds * RATE)
-  if (o.track) {
-    const offline = new OfflineAudioContext(1, data.length, RATE)
-    const sound = await offline.decodeAudioData(await o.track.arrayBuffer())
-    for (let c = 0; c < sound.numberOfChannels; c++) {
-      const channel = sound.getChannelData(c)
-      for (let i = 0; i < data.length; i++) data[i] += channel[i % channel.length] / sound.numberOfChannels
+  const embedded = window.MERCHANT_ART?.burst
+  if (!o.track && !embedded) return null
+  const Offline = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext
+  if (!Offline) throw Error('当前窗口无法解码音乐，请关闭配乐后再试')
+  try {
+    const offline = new Offline(1, Math.round(seconds * RATE), RATE)
+    const bytes = o.track
+      ? await o.track.arrayBuffer()
+      : Uint8Array.from(atob(embedded), (char) => char.charCodeAt(0)).buffer
+    const decoded = await offline.decodeAudioData(bytes)
+    const player = offline.createBufferSource()
+    player.buffer = decoded
+    player.loop = decoded.duration < seconds
+    player.connect(offline.destination)
+    player.start(0)
+    const mix = await offline.startRendering()
+    const samples = mix.getChannelData(0)
+    // Fade only the clip boundaries. No generated music or effects.
+    for (let i = 0; i < samples.length; i++) {
+      samples[i] *= Math.min(1, i / 700, (samples.length - 1 - i) / (RATE * 0.17))
     }
-  } else {
-    // Original marimba pattern and a soft, pitched kick. 120 BPM.
-    const notes = [57, 64, 69, 71, 54, 61, 66, 64, 50, 57, 62, 64, 52, 59, 64, 68]
-    for (let i = 0; i < data.length; i++) {
-      const t = i / RATE,
-        j = Math.floor(t * 2),
-        a = t % 0.5,
-        b = a % 0.25
-      const f = 440 * 2 ** ((notes[j % notes.length] - 69) / 12)
-      data[i] =
-        0.25 * Math.sin(2 * Math.PI * f * a) * Math.exp(-8 * a) * (1 - Math.exp(-190 * a)) +
-        0.18 * Math.sin(2 * Math.PI * (52 * a + 1.5 * (1 - Math.exp(-50 * a)))) * Math.exp(-14 * a) +
-        0.034 * Math.sin(2 * Math.PI * 1888 * b) * Math.exp(-74 * b)
-    }
+    return samples
+  } catch {
+    throw Error(
+      o.track ? '无法读取自选音轨，请更换音乐文件或关闭配乐' : '随附音轨未能解码，请关闭配乐后再试',
+    )
   }
-  for (let i = 0; i < data.length; i++) data[i] *= Math.min(1, i / 800, (data.length - i) / (RATE * 0.45))
-  return data
+}
+
+// A transient envelope from the decoded file drives the accent marks. It is
+// indexed by frame so seeking and both video encoders produce identical cues.
+function transients(samples) {
+  const stride = RATE / FPS
+  const cues = new Float32Array(Math.ceil(samples.length / stride))
+  let average = 0,
+    pulse = 0
+  for (let n = 0; n < cues.length; n++) {
+    let power = 0
+    for (let i = n * stride; i < Math.min(samples.length, (n + 1) * stride); i++) power += samples[i] ** 2
+    const level = Math.sqrt(power / stride)
+    pulse = Math.max(pulse * 0.67, unitPhase((level - average) / Math.max(0.018, average)))
+    cues[n] = pulse
+    average = average * 0.77 + level * 0.23
+  }
+  return cues
 }
 async function encode(canvas, draw, o, sound, signal) {
   const { width, height } = canvas,
-    video = { codec: 'avc1.42001f', width, height, bitrate: 3400000, framerate: FPS, avc: { format: 'avc' } },
+    video = {
+      codec: 'avc1.42001f',
+      width,
+      height,
+      bitrate: 3400000,
+      framerate: FPS,
+      avc: { format: 'avc' },
+    },
     audio = { codec: 'mp4a.40.2', numberOfChannels: 1, sampleRate: RATE, bitrate: 96000 }
   if (
     !globalThis.VideoEncoder ||
@@ -234,7 +266,7 @@ async function record(canvas, draw, o, sound, ac, signal) {
   let player, rec
   try {
     if (sound) {
-      if (ac.state !== 'running') throw Error('声音未获允许，请关闭配乐后再试')
+      if (ac?.state !== 'running') throw Error('声音未获允许，请关闭配乐后再试')
       const buf = ac.createBuffer(1, sound.length, RATE)
       buf.copyToChannel(sound, 0)
       player = ac.createBufferSource()
@@ -282,7 +314,9 @@ export async function cut(items, o, signal, progress) {
   const ac = o.sound && globalThis.AudioContext ? new AudioContext() : null
   if (ac) ac.resume().catch(() => {})
   try {
-    ;[canvas.width, canvas.height] = { '9:16': [720, 1280], '1:1': [900, 900], '16:9': [1280, 720] }[o.ratio]
+    ;[canvas.width, canvas.height] = { '9:16': [720, 1280], '1:1': [900, 900], '16:9': [1280, 720] }[
+      o.ratio
+    ]
     const ctx = canvas.getContext('2d', { alpha: false })
     for (const item of items) {
       signal.throwIfAborted()
@@ -294,6 +328,7 @@ export async function cut(items, o, signal, progress) {
       o.plates = await Promise.all(urls.map((src) => source({ src }, signal)))
     }
     const sound = await soundtrack(o, o.seconds)
+    if (sound && o.plates && o.energy !== false) o.pulses = transients(sound)
     const draw = async (t) => {
       signal.throwIfAborted()
       await paint(ctx, list, o, t, signal)

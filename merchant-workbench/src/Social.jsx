@@ -337,9 +337,11 @@ function Calendar({ channel, market, product, items, edit, create, save, toast, 
   const time = draft.time === undefined ? '18:00' : str(draft.time)
   const title = str(draft.title)
   const task = title.trim() || idea
+  const invalidTime = !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)
+  const containsSecret = credential.test(task)
   function add() {
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return toast('请设置有效的当地时间')
-    if (credential.test(task)) return toast('请移除凭据后再登记')
+    if (invalidTime) return toast('请设置有效的当地时间')
+    if (containsSecret) return toast('请移除凭据后再登记')
     const next = { title: task, time, format, phase }
     edit({ ...items, [date]: next })
     setDraft(next)
@@ -496,6 +498,11 @@ function Calendar({ channel, market, product, items, edit, create, save, toast, 
             </select>
           </label>
         </div>
+        {(containsSecret || invalidTime) && (
+          <p className="so-caption" role="alert">
+            {containsSecret ? '选题中可能有登录凭据，请删除后再使用。' : '请先设置有效的当地时间。'}
+          </p>
+        )}
         <div className="so-buttons">
           <button className="btn primary" onClick={add}>
             {selected.title ? <CircleCheck /> : <Plus />}
@@ -503,6 +510,7 @@ function Calendar({ channel, market, product, items, edit, create, save, toast, 
           </button>
           <button
             className="btn"
+            disabled={containsSecret || invalidTime}
             onClick={() =>
               ask(
                 channel.name + ' · ' + format,
@@ -581,7 +589,13 @@ function VendorReview({ channel, market, value, edit, save, open, ask, toast }) 
   const vendor = catalog.vendors[vendorIndex]
   const id = vendorIndex + '_' + subjects.indexOf(kind)
   const record = object(value[id])
-  const change = (k, v) => edit({ ...value, [id]: { ...record, [k]: v } })
+  const change = (k, v) => {
+    if ((k === 'owner' || k === 'ref') && credential.test(v)) {
+      toast('疑似登录凭据，未写入项目。请只填写部门或脱敏工单号')
+      return
+    }
+    edit({ ...value, [id]: { ...record, [k]: v } })
+  }
   const rows = evidence.map((_, i) => valid(record[i], checks))
   const verified = rows.filter((x) => x === checks[1]).length
   const blocked = channel.id === 'x' && kind === subjects[0]

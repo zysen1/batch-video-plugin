@@ -1,5 +1,5 @@
 ---
-name: exportdesk-shot-lab
+name: spotdesk-shot-lab
 description: 产品自动剪辑、找商用配景、合成 MP4、Blender 转台剪片、需要短视频脚本、视效转场、商品露出分镜、镜头提示词、广告开场 A/B 实验或审片时使用。适合蹦极反弹、飞车遮挡、冰块水花和户外场景切换。
 metadata:
   display_name: 商品自动剪片
@@ -38,7 +38,7 @@ python3 scripts/cut.py --input ./product --name NOVA --seconds 12 --ratio 9:16 -
 
 ## 制作工作台中同款的短片
 
-已选择主题时，以用户商品的真实模型为主体。使用随包 [scenes.py](./scripts/scenes.py) 和同级 美术素材目录 assets，输入为透明商品旋转帧。使用 [landing.py](./scripts/landing.py) 构建同一场景的火箭回收三维动画，输入为含 product.glb 的目录。输出目录必须新建。请在脚本所在技能目录中用绝对路径调用。如果还没有模型，先调用 exportdesk-product-studio 的 merchant.py。实际模板为 6 秒动效和 5 秒火箭场景，长版需在剪映或 cut.py 中再剪辑，明确报告成片时长。
+已选择主题时，以用户商品的真实模型为主体。使用随包 [scenes.py](./scripts/scenes.py) 和同级 美术素材目录 assets，输入为透明商品旋转帧。使用 [landing.py](./scripts/landing.py) 构建同一场景的火箭回收三维动画，输入为含 product.glb 的目录。输出目录必须新建。请在脚本所在技能目录中用绝对路径调用。如果还没有模型，先调用 spotdesk-product-studio 的 merchant.py。五个模板默认均为 6 秒。默认配乐使用随包 scripts/burst.mp3。用户指定已有授权音乐时使用 --music，要求静音时使用 --no-music，长版需在剪映或 cut.py 中再剪辑，明确报告成片时长。
 
 ```bash
 python3 scripts/scenes.py --frames ./product/frames --art ./assets --scene drift --out ./scene-v01

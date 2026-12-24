@@ -1,5 +1,5 @@
 ---
-name: exportdesk-sales-copy
+name: spotdesk-sales-copy
 description: 跨境商家需要当地语言的多角度广告、达人邀约、UGC 内容拆解、开发信、私信成交、弃购挽回、复购邮件、海外售后回复或拒付证据整理时使用。商品详情页和逐秒拍摄分镜各有专门技能。
 metadata:
   display_name: 广告文案与客户沟通

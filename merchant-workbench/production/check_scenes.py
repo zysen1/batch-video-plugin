@@ -20,7 +20,7 @@ def inspect(ff, movie):
                             '-i',str(movie),'-an','-vf','scale=72:72,format=gray','-f','rawvideo','-'],
                            check=True,capture_output=True,timeout=40)
     info = video.stderr.decode('utf8','replace')
-    if 'Video: h264' not in info or 'Audio: aac' not in info or '24 fps' not in info:
+    if 'Video: h264' not in info or '24 fps' not in info or ('Audio:' in info and 'Audio: aac' not in info):
         raise ValueError(f'{movie.name} 音视频编码或帧率不符。')
     frames = np.frombuffer(video.stdout,dtype=np.uint8).reshape(-1,72,72).astype(np.float32)
     if len(frames)!=144:
@@ -29,13 +29,15 @@ def inspect(ff, movie):
     n = int((delta>.16).sum())
     if n<38 or np.abs(frames[10]-frames[124]).mean()<8 or frames[-1].std()<8:
         raise ValueError(f'{movie.name} 运动或定格检查失败。')
-    audio = scenes.run(ff,'-xerror','-protocol_whitelist','file','-f','mov','-i',movie,
-                       '-vn','-ar','16000','-ac','1','-f','s16le','-')
-    samples = np.frombuffer(audio,dtype='<i2').astype(np.float32)/32768.
-    peak = np.abs(samples).max()
-    if abs(len(samples)/16000.-6.)>.1 or not .015<peak<1:
-        raise ValueError(f'{movie.name} 音轨时长或音量异常。')
-    return {'name': movie.name,'frames':len(frames),'moving':n,'audio_peak':round(float(peak),3),
+    peak = None
+    if 'Audio: aac' in info:
+        audio = scenes.run(ff,'-xerror','-protocol_whitelist','file','-f','mov','-i',movie,
+                           '-vn','-ar','16000','-ac','1','-f','s16le','-')
+        samples = np.frombuffer(audio,dtype='<i2').astype(np.float32)/32768.
+        if not 0<len(samples)<=16000*(scenes.DURATION+.1):
+            raise ValueError(f'{movie.name} 音轨时长异常。')
+        peak = round(float(np.abs(samples).max()),3)
+    return {'name': movie.name,'frames':len(frames),'moving':n,'audio_peak':peak,
             'duration':re.search(r'Duration: ([\d:.]+)',info)[1]}
 
 

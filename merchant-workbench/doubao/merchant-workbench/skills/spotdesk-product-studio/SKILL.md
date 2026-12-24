@@ -1,5 +1,5 @@
 ---
-name: exportdesk-product-studio
+name: spotdesk-product-studio
 description: 用户提供商品图片、规格或 SKU，要为跨境商品建档、用 Blender 制作产品三维模型、渲染多角度透明素材、梳理素材库或质检时使用。视频转场请使用短片分镜技能。
 metadata:
   display_name: 商品与三维素材

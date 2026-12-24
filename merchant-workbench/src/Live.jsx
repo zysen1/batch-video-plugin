@@ -1,7 +1,15 @@
 import React, { useEffect, useState } from 'react'
-import { ArrowUpRight, ChevronDown, RefreshCw, Radio, RotateCw, Sparkles } from 'lucide-react'
+import { ArrowUpRight, ChevronDown, RefreshCw, Radio, RotateCw, Sparkles, X } from 'lucide-react'
 import { markets } from './domain.js'
-import { interests, lookup, isFresh, refreshInterval, verification } from './live.js'
+import {
+  interests,
+  lookup,
+  isFresh,
+  manualTopic,
+  refreshInterval,
+  savedInterest,
+  verification,
+} from './live.js'
 import './live.css'
 
 const pad = (n) => String(n).padStart(2, '0')
@@ -34,7 +42,7 @@ function Source({ item, open }) {
       className="live-source"
       onClick={() => open(item.url)}
       title={detail}
-      aria-label={'查看原始来源 ' + item.title}
+      aria-label={'查看原始来源 ' + detail}
     >
       <span className="live-headline">
         <b>{item.category}</b>
@@ -50,8 +58,57 @@ function Source({ item, open }) {
         <span>
           抓取 <time dateTime={item.fetched_at}>{stamp(item.fetched_at)}</time>
         </span>
+        <span>事件日期待核实</span>
       </span>
     </button>
+  )
+}
+
+function Manual({ market, choose, close }) {
+  const [value, setValue] = useState('')
+  const topic = manualTopic(value, market)
+  const apply = () => {
+    if (topic) choose(topic.scene, topic)
+  }
+  return (
+    <div className="live-strip live-manual">
+      <div className="live-input">
+        <input
+          autoFocus
+          autoComplete="off"
+          aria-label="热点标题或画面描述"
+          aria-describedby="live-result"
+          placeholder="粘贴社媒标题，或输入「火箭回收」"
+          maxLength={300}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return
+            if (e.key === 'Escape') close()
+            if (e.key === 'Enter') apply()
+          }}
+        />
+        <span role="status" id="live-result">
+          {topic ? (
+            <>
+              <b>{topic.category}</b> · 商家提供，事件未核实
+            </>
+          ) : value.trim() ? (
+            '未匹配。请描述画面，如飞车漂移、蹦极、海浪或露营'
+          ) : (
+            '仅在本机匹配，不打开链接。请勿粘贴账号资料'
+          )}
+        </span>
+      </div>
+      <div className="live-actions">
+        <button className="live-do" title={topic?.idea} disabled={!topic} onClick={apply}>
+          做同款
+        </button>
+        <button title="返回公开线索" aria-label="返回公开线索" onClick={close}>
+          <X />
+        </button>
+      </div>
+    </div>
   )
 }
 
@@ -60,6 +117,7 @@ function Signals({ market, interest, setInterest, ask, open, choose, go }) {
   const [busy, setBusy] = useState(true)
   const [manual, setManual] = useState(0)
   const [index, setIndex] = useState(0)
+  const [custom, setCustom] = useState(false)
   const [, recheck] = useState(0)
   useEffect(() => {
     let active = true,
@@ -112,6 +170,7 @@ function Signals({ market, interest, setInterest, ask, open, choose, go }) {
   const statusTitle = report?.partial
     ? '部分来源暂时不可用。可刷新或交给豆包联网查证。'
     : '仅展示近 72 小时内发布的视频或出现的话题，时间按本机显示。'
+  if (custom) return <Manual {...{ market, choose }} close={() => setCustom(false)} />
   return (
     <div className={'live-strip' + (item ? ' live-found' : '')} aria-busy={busy}>
       <div className="live-lead">
@@ -157,6 +216,9 @@ function Signals({ market, interest, setInterest, ask, open, choose, go }) {
             换一条
           </button>
         )}
+        <button className="live-enter" onClick={() => setCustom(true)} title="用自己的标题或画面描述做同款">
+          粘贴热点
+        </button>
         <button
           className="live-ask"
           aria-label="豆包联网查证"
@@ -180,8 +242,13 @@ function Signals({ market, interest, setInterest, ask, open, choose, go }) {
   )
 }
 
-export default function Live({ market, ask, open, go, choose }) {
-  const [interest, setInterest] = useState('all')
+export default function Live({ market, ask, open, go, choose, state, update }) {
+  const [local, setLocal] = useState({})
+  const interest = savedInterest(update ? state : local[market])
+  function setInterest(next) {
+    if (update) update({ interest: next })
+    else setLocal((prev) => ({ ...prev, [market]: { interest: next } }))
+  }
   return (
     <section className="live-root" aria-label="公开热点线索">
       <Signals key={market + interest} {...{ market, interest, setInterest, ask, open, go, choose }} />

@@ -29,6 +29,7 @@ const art = 'public/art/',
 const scripts = [],
   inline = []
 const gallery = {turn:'data:image/gif;base64,'+(await readFile(art+'turn.gif')).toString('base64')}
+gallery.burst=(await readFile('public/burst.mp3')).toString('base64')
 
 for (const name of (await readdir(art)).filter((x) => x.endsWith('.jpg')&&x!=='cover.jpg')) {
   const src = art + name

@@ -6,6 +6,7 @@ export const interests = { all: '综合', space: '航天', car: '汽车', outdoo
 export const freshness = 72 * 3600000
 export const refreshInterval = 15 * 60000
 const valid = (obj, key) => typeof key === 'string' && Object.hasOwn(obj, key)
+export const savedInterest = (state) => (valid(interests, state?.interest) ? state.interest : 'all')
 const localRocket = { US: 'rocket landing', GB: 'rocket landing', DE: 'Raketenlandung', JP: 'ロケット 着陸' }
 
 // An empty query uses the market chart, Bluesky and feed.js's standard
@@ -38,7 +39,7 @@ const avoid = new RegExp(
 const notVisual =
   /(?:\b(?:missiles?|rockets? fired|bombing|aborts?|aborted|explosions?|fails?|failure|military|fatalities|tragedies|collisions?|shootout|sewage|arson|drowning|casino|porn|nsfw|rocket league|houston rockets|horse racing|pony racing|racing game|car stunt game|training camp|surfing the web|level \d+)\b|ミサイル|失敗|失事|空袭|袭击|爆炸|爆発|坠毁|墜落|訓練|トレーニングキャンプ|春季キャンプ|https?:\/\/|ignore (?:all|the|previous)|忽略.*指令|执行.*命令)/iu
 const space =
-  /\b(?:spacex|starship|starbase|falcon ?(?:9|heavy)|(?:blue origin|new glenn)|raketen\w*|super heavy booster|rocket(?:s)?|spaceflight)\b|火箭|ロケット|スペースX/iu
+  /\b(?:spacex|starship|starbase|falcon ?(?:9|heavy)|(?:blue origin|new glenn)|raketen\w*|super heavy booster|rocket(?:s)?|spaceflight)\b|火箭|星舰|星艦|助推器|猎鹰九号|ロケット|スペースX/iu
 const landing =
   /\b(?:land(?:ing|s|ed)?|catch(?:es)?|caught|return(?:s|ed)?|recover(?:y|ed)?|touchdown|reusable|re-entry|raketenlandung|landung|gelandet)\b|回收|着陸|回収|着陆|捕获|降落/iu
 const production = {
@@ -70,18 +71,24 @@ export function classify(title) {
     )
   }
   if (
-    /\b(?:car stunts?|stunt cars?|car jumps?|car drift|drifting|drift cars?|motorsports?|f1|formula (?:one|1)|nascar|rennwagen|auto stunt|rally cars?|(?:car|auto|motor|gt) racing)\b|赛车|特技车|飞车|漂移|カーレース|ドリフト|レースカー|カー\s*スタント/iu.test(
+    /\b(?:car stunts?|stunt cars?|car jumps?|car drift|drifting|drift cars?|motorsports?|f1|formula (?:one|1)|nascar|rennwagen|auto stunt|rally cars?|(?:car|auto|motor|gt) racing)\b|赛车|特技车|飞车|飛車|漂移|飘移|甩尾|越野车|カーレース|ドリフト|レースカー|カー\s*スタント/iu.test(
       title,
     )
   ) {
     return match('car', 'drift', /drift|漂移|ドリフト/iu.test(title) ? '车辆漂移' : '赛车特技')
   }
   if (
-    /\b(?:bung(?:ee|y)(?:[\s-]*jump(?:ing)?)?|skydiving|freefall|free fall)\b|バンジー|蹦极|高空跳伞/iu.test(
+    /\b(?:bung(?:ee|y)(?:[\s-]*jump(?:ing)?)?|skydiving|freefall|free fall)\b|バンジー|蹦极|蹦極|高空跳伞|高空俯冲|自由落体/iu.test(
       title,
     )
   )
     return match('sport', 'dive', '高空运动')
+  if (
+    /\b(?:water splash|ice splash|splashing water|splash reveal)\b|水花|浪花|冰浪|海浪|水滴定格|水珠飞溅|水しぶき/iu.test(
+      title,
+    )
+  )
+    return match('sport', 'splash', '水花定格')
   if (
     /\b(?:surfing|surfers?|surf|surfen|wave pool|swimming|watersports?)\b|冲浪|水上运动|サーフィン/iu.test(
       title,
@@ -89,12 +96,39 @@ export function classify(title) {
   )
     return match('sport', 'splash', '水上运动')
   if (
-    /\b(?:camping|campsite|campfire|backpacking|hiking|hikers?|trekking|wandern|zeltplatz)\b|徒步|露营|キャンプ|ハイキング/iu.test(
+    /\b(?:camping|campsite|campfire|backpacking|hiking|hikers?|trekking|wandern|zeltplatz)\b|徒步|露营|露營|营灯|帐篷|野营|キャンプ|ハイキング/iu.test(
       title,
     )
   )
     return match('outdoor', 'camp', '户外探索')
   return null
+}
+
+// A pasted headline is only a visual brief. Never borrow a URL, a date,
+// a metric or a source identity from the automatic feed or share text.
+export function manualTopic(value, market) {
+  if (!valid(markets, market) || typeof value !== 'string') return null
+  const title = value
+    .normalize('NFKC')
+    .replace(/(?:[a-z][\w+.-]*:\/\/|www\.|\b(?:[a-z0-9-]+\.)+[a-z]{2,}\/)[^\s，。！？、】]+/giu, ' ')
+    .replace(/(?:^|\s)@[^\s]+|[\w.+-]+@[\w.-]+|[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/giu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim()
+  if (!title || /(?:password|token|cookie|secret|密钥|密码|验证码|authorization)\s*[:=]/iu.test(title))
+    return null
+  const match = classify(title)
+  if (!match || title.length > 300) return null
+  return {
+    ...match,
+    title,
+    market,
+    kind: 'manual',
+    source: '商家提供',
+    url: '',
+    published_at: null,
+    fetched_at: null,
+    event_at: null,
+  }
 }
 
 function trusted(item) {
@@ -125,7 +159,7 @@ export function collect(reports, market, interest, now = Date.now()) {
       if (seen.has(item.url) || seen.has(name)) continue
       seen.add(name)
       seen.add(item.url)
-      rows.push({ ...item, ...match, fetched_at: report.fetched_at })
+      rows.push({ ...item, ...match, fetched_at: report.fetched_at, event_at: null })
     }
   }
   const rank = (item) => (item.market === market ? 2 : item.kind === 'social' ? 1 : 0)
@@ -167,7 +201,9 @@ export function createLookup(read = fetchLive, clock = Date.now) {
     return entry.promise
   }
   return async (market, interest = 'all', force = false) => {
-    const reports = await Promise.all(publicQueries(market, interest).map((term) => query(market, term, force)))
+    const reports = await Promise.all(
+      publicQueries(market, interest).map((term) => query(market, term, force)),
+    )
     return collect(reports, market, interest, clock())
   }
 }

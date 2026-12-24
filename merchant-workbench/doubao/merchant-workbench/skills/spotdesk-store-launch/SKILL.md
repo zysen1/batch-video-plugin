@@ -1,5 +1,5 @@
 ---
-name: exportdesk-store-launch
+name: spotdesk-store-launch
 description: 用户要做独立站或 Shopify 商品页、Amazon Listing、站内搜索词、上新检查、站点交接或店铺运营复盘时使用。根据站点、SKU 和已核实参数制作草稿。
 metadata:
   display_name: 独立站与 Amazon
