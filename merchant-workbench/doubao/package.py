@@ -106,7 +106,7 @@ def frontend(folder):
 # Doubao caches same-name skills across workbenches. Version the installed
 # studio identifier while keeping the source folder stable for maintainers.
 STUDIO = 'spotdesk-product-studio'
-STUDIO_INSTALL = STUDIO + '-441'
+STUDIO_INSTALL = STUDIO + '-442'
 
 def studio_names(data):
     return data.replace(STUDIO.encode(), STUDIO_INSTALL.encode())
