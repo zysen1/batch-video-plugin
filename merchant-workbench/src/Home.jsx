@@ -340,7 +340,7 @@ export function Launch({
       <section className="launchTools">
         <div className="lineHead">
           <h2>常用任务</h2>
-          <button className="more" onClick={() => go('tools')}>
+          <button className="more" disabled={busy} onClick={() => launch('tools')}>
             全部工具
             <ChevronRight />
           </button>

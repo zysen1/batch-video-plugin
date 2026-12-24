@@ -622,6 +622,7 @@ function App({ boot }) {
     } else if (editing) toast('资料已更新，保留了手改文案')
   }
   function begin({ name, url, images }, dest = 'ads') {
+    if (dest === 'tools') setFilter({ tab: '全部', query: '' })
     const id = uid()
     const label =
       name ||
