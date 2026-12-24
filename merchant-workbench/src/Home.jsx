@@ -1,3 +1,4 @@
+import { pendingLink, publicProduct } from './linkFilm.js'
 import React, { useState, useEffect, useRef } from 'react'
 import {
   ImagePlus,
@@ -24,7 +25,7 @@ import {
   FileUp,
   MessageSquareText,
 } from 'lucide-react'
-import { demo, localStamp, markets, locale, readImage, safeUrl } from './domain.js'
+import { demo, localStamp, markets, locale, readImage } from './domain.js'
 import { planFor } from './marketing.js'
 import './home.css'
 
@@ -173,6 +174,8 @@ export function Launch({
   const { checks, title, tasks } = planFor(plan)
   const file = useRef()
   const text = quick.name.trim()
+  const linkMode = /^[a-z][a-z0-9+.-]*:\/\//i.test(text)
+  const linkSaved = pendingLink(p)
   const pick = async (f) => {
     if (!f) return
     if (/\.html?$/i.test(f.name)) return load(f)
@@ -188,14 +191,21 @@ export function Launch({
   }
   const launch = (id) => (sample && (text || quick.image) ? submit(id) : openTask(id))
   const submit = (dest = 'ads') => {
-    const link = /^https?:\/\//i.test(text)
-    if (link && !safeUrl(text)) return toast('请使用完整的 HTTPS 公开商品链接')
+    const link = /^[a-z][a-z0-9+.-]*:\/\//i.test(text)
+    if (link && !publicProduct(text)) return toast('请用不含登录凭证的公开 HTTPS 商品链接')
     if (!text && !quick.image) {
       M({ id: 'new', next: 'ads', quick: true })
       return
     }
     if (!link && text.length > 100) return toast('请只填写商品名，其他资料可以在下一步补充。')
-    begin({ name: link ? '' : text, url: link ? text : '', images: quick.image ? [quick.image] : [] }, dest)
+    begin(
+      {
+        name: link ? '' : text,
+        url: link ? text : '',
+        images: quick.image ? [quick.image] : [],
+      },
+      dest,
+    )
   }
   const stage = sample ? null : (
     <button className="productPreview" onClick={() => M({ id: 'edit', next: 'home' })}>
@@ -213,7 +223,11 @@ export function Launch({
           {sample ? (
             <>
               <h1>今天想推广什么？</h1>
-              <p>填商品名、贴链接或加图，选下方要做的事。</p>
+              <p>
+                {linkMode
+                  ? '自动找图、查热点，剪出 Shorts 和 TikTok 两版。'
+                  : '贴商品链接做短片，或填品名、加图写广告。'}
+              </p>
               <div
                 className="starter"
                 onDragOver={(e) => e.preventDefault()}
@@ -264,12 +278,15 @@ export function Launch({
                   placeholder={quick.image ? '已附图，可补充品名' : '商品名或公开商品链接'}
                   value={quick.name}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.nativeEvent.isComposing && !busy) submit()
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing && !busy) {
+                      e.preventDefault()
+                      submit()
+                    }
                   }}
                   onChange={(e) => setQuick((old) => ({ ...old, name: e.target.value }))}
                 />
                 <button className="writeFirst" onClick={() => submit()} disabled={busy}>
-                  {busy ? '读图中' : '写广告'}
+                  {busy ? '读图中' : linkMode ? '做短片' : '写广告'}
                   <ArrowRight />
                 </button>
               </div>
@@ -296,10 +313,17 @@ export function Launch({
               <h1>
                 {p.brand} {p.name}
               </h1>
-              <p>{p.enName || p.facts.split('\n')[0] || p.audience || '补充实物卖点，让文案更具体'}</p>
+              <p>
+                {linkSaved
+                  ? '链接已保存。任务进度和成片在豆包会话里查看。'
+                  : p.enName || p.facts.split('\n')[0] || p.audience || '补充实物卖点，让文案更具体'}
+              </p>
               <div className="returnActions">
-                <button className="btn primary" onClick={() => openTask(latest || 'ads')}>
-                  {latest ? '继续' + titles[latest] : '写广告文案'}
+                <button
+                  className="btn primary"
+                  onClick={() => openTask(linkSaved ? 'linkFilm' : latest || 'ads')}
+                >
+                  {linkSaved ? '用链接做短片' : latest ? '继续' + titles[latest] : '写广告文案'}
                   <ArrowRight />
                 </button>
                 <button className="btn" onClick={() => go('library')}>
@@ -324,13 +348,13 @@ export function Launch({
         </div>
         {sample ? (
           <button className="ws-gif" aria-label="3D 建模" onClick={() => launch('studio')}>
-            <img src={art('turn')} alt="易拉罐 3D 旋转示例" />
+            <img src={art('turn')} alt="立领夹克三维转台示意" />
             <span>
-              <small>包装示例</small>
+              <small>外套示意</small>
               <b>
                 3D 建模 <ArrowRight />
               </b>
-              <em>瓶 · 罐 · 盒</em>
+              <em>贴链接试做</em>
             </span>
           </button>
         ) : (

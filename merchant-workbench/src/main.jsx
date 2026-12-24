@@ -1,3 +1,4 @@
+import { filmJob, pendingLink, publicProduct } from './linkFilm.js'
 import Reviews from './Reviews.jsx'
 import Live from './Live.jsx'
 import { sceneProduct, productKind } from './Studio.jsx'
@@ -121,7 +122,11 @@ const tools = [
 const titles = Object.fromEntries(
   [...tools, ['creative', '创意工坊'], ['projects', '我的项目']].map((a) => a.slice(0, 2)),
 )
-Object.assign(titles, taskTitles, { creative: '创意工坊', home: '推广首页', tools: '全部工具' })
+Object.assign(titles, taskTitles, {
+  creative: '创意工坊',
+  home: '推广首页',
+  tools: '全部工具',
+})
 const productBrief =
   '优先用商品资料与图片识别品类、型号、规格、外观和人群，有公开商品链接时核实原页面。请把可验证的商品名、品牌、SKU、当地商品名、目标人群、逐行卖点整理成可以直接复制的商品卡。商品卡请用纯文本，每项占一行，依次使用「品牌、商品名称、当地商品名、SKU、目标人群、卖点」作行首，字段后加全角冒号，多条卖点分行重复写「卖点」。卖点使用目标市场语言，未知留空。另列最影响下单的三个待确认问题。不要把外观推测当成性能承诺。'
 const fallback = '无法读取此项目，请选择从工作台导出的 JSON 文件'
@@ -261,6 +266,8 @@ function App({ boot }) {
   }
   const close = () => M(null)
   function go(id, pair = null) {
+    if ((id === 'linkFilm' || (id === 'studio' && pendingLink(product))) && publicProduct(product.url))
+      return M(filmJob(product, market))
     close()
     if (id === 'tools') setFilter({ tab: '全部', query: '' })
     if (id !== 'studio') requestScene(null)
@@ -297,14 +304,19 @@ function App({ boot }) {
       }
     }
     if (variant && writers.includes(id)) {
-      area('write-' + id + '-' + active + '-' + market).update((prev) => ({ ...prev, choice: variant }))
+      area('write-' + id + '-' + active + '-' + market).update((prev) => ({
+        ...prev,
+        choice: variant,
+      }))
     }
     if (viaPlan === true) from(true)
     if (id === 'creative') create()
     else go(id)
   }
   function toggleFav(id) {
-    patch({ favs: favs.includes(id) ? favs.filter((x) => x !== id) : [id, ...favs] })
+    patch({
+      favs: favs.includes(id) ? favs.filter((x) => x !== id) : [id, ...favs],
+    })
   }
   function ask(title, body, photo = false, artwork = null) {
     const labelImage =
@@ -380,7 +392,9 @@ function App({ boot }) {
     )
   }
   function updateProduct(updated) {
-    patch({ products: products.map((p) => (p.id === updated.id ? updated : p)) })
+    patch({
+      products: products.map((p) => (p.id === updated.id ? updated : p)),
+    })
   }
   function addImage(img) {
     if (!img?.startsWith('data:image/')) return toast('请重试')
@@ -448,7 +462,11 @@ function App({ boot }) {
         const seed = text.match(/<script type="application\/json" id="merchant-seed">([^<]+)<\/script>/)
         if (!seed) throw Error('请选择通过「创建本机项目」或「另存副本」生成的工作台文件。')
         const record = JSON.parse(seed[1])
-        M({ id: 'load', value: validateProject(record.project), resume: routeFor(record.resume) })
+        M({
+          id: 'load',
+          value: validateProject(record.project),
+          resume: routeFor(record.resume),
+        })
       } else M({ id: 'load', value: validateProject(JSON.parse(text)) })
     } catch (err) {
       toast(err instanceof SyntaxError ? fallback : err.message)
@@ -459,11 +477,34 @@ function App({ boot }) {
     update: (state) =>
       set((prev) => ({
         ...prev,
-        data: { ...prev.data, [key]: typeof state === 'function' ? state(prev.data[key] || {}) : state },
+        data: {
+          ...prev.data,
+          [key]: typeof state === 'function' ? state(prev.data[key] || {}) : state,
+        },
       })),
   })
-  const base = { product, market, ask, save, toast, open, create, copy, go, addDraft }
-  const library = { ...base, products, active, addImage, updateProduct, M, downloadImage, patch }
+  const base = {
+    product,
+    market,
+    ask,
+    save,
+    toast,
+    open,
+    create,
+    copy,
+    go,
+    addDraft,
+  }
+  const library = {
+    ...base,
+    products,
+    active,
+    addImage,
+    updateProduct,
+    M,
+    downloadImage,
+    patch,
+  }
   const radar = { ...base, feed, term, refresh, loading, feedError, M }
   const ad = data['budget-' + active + '-' + market] || {}
   const mk = {
@@ -487,7 +528,10 @@ function App({ boot }) {
     (adState.choice ? compose(product, market, 'ads', chosen).text : (data[speechKey]?.sourceAd?.text ?? ''))
   function useSpin(frames, recipe, sceneRequest) {
     const title = recipe.brand || (isDemo(product) ? '' : product.enName || product.name)
-    area('cut-' + active + '-' + market).update((v) => ({ ...v, label: title.slice(0, 52) }))
+    area('cut-' + active + '-' + market).update((v) => ({
+      ...v,
+      label: title.slice(0, 52),
+    }))
     session.recipe = recipe
     area('studio-' + active + '-' + market).update(recipe)
     if (sceneRequest)
@@ -593,18 +637,28 @@ function App({ boot }) {
               Object.keys(data.social || {}).some((key) => key.includes('_' + p.id + '_')),
           ),
         ]
-    const target = next || 'library'
+    const requestVideo =
+      !editing &&
+      ((next === 'linkFilm' && publicProduct(updated.url)) ||
+        (pendingLink(updated) && (first || ['studio', 'cut'].includes(next))))
+    const target = requestVideo || next === 'linkFilm' ? 'library' : next || 'library'
     const nextData = { ...data }
     if (Object.hasOwn(taskTitles, target)) nextData['last-' + updated.id + '-' + market] = target
     if (isDemo(product) && !list.some((p) => isDemo(p))) delete nextData[lastKey]
-    set((prev) => ({ ...prev, products: list, active: updated.id, data: nextData }))
+    set((prev) => ({
+      ...prev,
+      products: list,
+      active: updated.id,
+      data: nextData,
+    }))
     setQuick({ name: '', image: '' })
     setTracking(null)
     close()
     P(target)
     document.getElementById('root').scrollTop = 0
     window.scrollTo(0, 0)
-    if (
+    if (requestVideo) M(filmJob(updated, market))
+    else if (
       first &&
       ((updated.url && !updated.enName && updated.name === new URL(updated.url).hostname) ||
         updated.name.startsWith('新商品 ') ||
@@ -649,15 +703,19 @@ function App({ boot }) {
 
   function inspiration(sc, topic = null) {
     const name = quick.name.trim(),
-      link = /^https?:\/\//i.test(name)
+      link = /^[a-z][a-z0-9+.-]*:\/\//i.test(name)
     if (isDemo(product) && (name || quick.image)) {
-      if (link && !safeUrl(name)) return toast('需填写 HTTPS 商品链接')
+      if (link && !publicProduct(name)) return toast('需填写 HTTPS 商品链接')
       if (!link && name.length > 100) return toast('商品名需控制在 100 字内')
       C('tiktok')
       L(sc)
       T(topic)
       begin(
-        { name: link ? '' : name, url: link ? name : '', images: quick.image ? [quick.image] : [] },
+        {
+          name: link ? '' : name,
+          url: link ? name : '',
+          images: quick.image ? [quick.image] : [],
+        },
         'creative',
       )
     } else create(null, sc, topic)
@@ -699,7 +757,10 @@ function App({ boot }) {
               items={markets}
               onChange={(m) => {
                 requestScene(null)
-                patch({ market: m, products: products.map((p) => switchListing(p, market, m)) })
+                patch({
+                  market: m,
+                  products: products.map((p) => switchListing(p, market, m)),
+                })
                 setTracking(null)
                 T(null)
                 Q('')
@@ -778,7 +839,12 @@ function App({ boot }) {
             <button className="flat pick" onClick={() => M({ id: 'switch' })}>
               <Package />
               <span
-                style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}
+                style={{
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  minWidth: 0,
+                }}
               >
                 {product.brand} {product.name}
               </span>
@@ -791,7 +857,18 @@ function App({ boot }) {
         <>
           <Launch
             {...base}
-            {...{ quick, setQuick, openTask, art, M, begin, latest, titles, load, embedded }}
+            {...{
+              quick,
+              setQuick,
+              openTask,
+              art,
+              M,
+              begin,
+              latest,
+              titles,
+              load,
+              embedded,
+            }}
             plan={weekProps.state}
           />
           {embedded && <Recent {...historyProps} compact />}
@@ -918,16 +995,30 @@ function App({ boot }) {
       )}
       {page === 'library' && <Library {...library} />}
       {page === 'studio' && (
-        <Studio
-          key={key}
-          onRecipe={area('studio-' + active + '-' + market).update}
-          {...base}
-          addImage={addImage}
-          useSpin={useSpin}
-          recipe={recipe}
-          sceneRequest={sceneRequest}
-          cancelScene={() => requestScene(null)}
-        />
+        <>
+          <div className="nextTasks">
+            <b>外套或头戴耳机</b>
+            <button
+              onClick={() =>
+                publicProduct(product.url) ? go('linkFilm') : M({ id: 'new', next: 'linkFilm', quick: true })
+              }
+            >
+              <Box />
+              贴商品链接，做三维短片
+              <ArrowRight />
+            </button>
+          </div>
+          <Studio
+            key={key}
+            onRecipe={area('studio-' + active + '-' + market).update}
+            {...base}
+            addImage={addImage}
+            useSpin={useSpin}
+            recipe={recipe}
+            sceneRequest={sceneRequest}
+            cancelScene={() => requestScene(null)}
+          />
+        </>
       )}
       {page === 'daily' && (
         <Operations
@@ -1022,6 +1113,7 @@ function App({ boot }) {
           mode={modal.id}
           seed={modal.seed}
           quick={modal.quick}
+          linkMode={modal.next === 'linkFilm'}
           onSave={(updated) => addProduct(updated, modal.next, modal.id === 'edit', modal.quick)}
         />
       )}
@@ -1042,7 +1134,10 @@ function App({ boot }) {
             <button
               className="btn primary"
               onClick={() => {
-                updateProduct({ ...product, images: product.images.filter((_, i) => i !== modal.i) })
+                updateProduct({
+                  ...product,
+                  images: product.images.filter((_, i) => i !== modal.i),
+                })
                 close()
               }}
             >
@@ -1115,7 +1210,8 @@ function App({ boot }) {
             </div>
           )}
           <p>
-            将载入 {modal.value.products.length} 个商品、{modal.value.drafts.length} 份草稿。
+            将载入 {modal.value.products.length} 个商品、
+            {modal.value.drafts.length} 份草稿。
             {hasUpdates && '打开后将替换这里的内容。请先保留需要的修改。'}
           </p>
           <div className="actions">
@@ -1345,7 +1441,8 @@ function SendDialog({
     <Modal title={title} close={close} large>
       <div className="brief">
         <b>
-          {title === '查证公开热点' ? '仅使用公开线索' : product.brand + ' ' + product.name}　·　
+          {title === '查证公开热点' ? '仅使用公开线索' : product.brand + ' ' + product.name}
+          　·　
           {markets[market]}
         </b>
         <p>{summary}</p>
@@ -1422,7 +1519,7 @@ function SendDialog({
     </Modal>
   )
 }
-function ProductForm({ product, close, onSave, mode, products, market, seed, quick }) {
+function ProductForm({ product, close, onSave, mode, products, market, seed, quick, linkMode }) {
   const [status, toast] = useState(''),
     [card, setCard] = useState('')
   function applyCard() {
@@ -1522,9 +1619,10 @@ function ProductForm({ product, close, onSave, mode, products, market, seed, qui
     }
   }
   function commit() {
+    if (linkMode && !p.url.trim()) return toast('请贴公开商品链接，按链接查找同款图')
     if (!p.name.trim() && !p.url.trim() && !p.images.length)
       return toast('上传一张图，或填写名称、链接中的任意一项')
-    if (!safeUrl(p.url)) return toast('请输入完整的 HTTPS 商品链接')
+    if (p.url.trim() && !publicProduct(p.url.trim())) return toast('请输入不含登录凭证的公开 HTTPS 商品链接')
     if (p.sku.trim() && products.some((a) => a.id !== p.id && a.sku === p.sku.trim()))
       return toast('该 SKU 已存在，请切换商品或更换 SKU')
     if (mode === 'new' && products.length >= 60) return toast('每个项目最多 60 个商品，请另存后新建')
@@ -1534,11 +1632,17 @@ function ProductForm({ product, close, onSave, mode, products, market, seed, qui
     const offerPrice = listingPrice(p.price, market)
     if (p.price?.trim() && !offerPrice)
       return toast(market === 'JP' ? '公开售价请填写正整数日元' : '公开售价只需填数字，最多两位小数')
-    onSave({ ...p, offerPrice, name: n, sku: p.sku.trim() || 'SKU-' + p.id.slice(0, 5).toUpperCase() })
+    onSave({
+      ...p,
+      url: p.url.trim(),
+      offerPrice,
+      name: n,
+      sku: p.sku.trim() || 'SKU-' + p.id.slice(0, 5).toUpperCase(),
+    })
   }
   return (
     <Modal title={mode === 'edit' ? '编辑商品' : '添加商品'} close={close}>
-      {mode === 'new' && <p className="hint">图片、品名、公开链接，任选一项就能开始。</p>}
+      {mode === 'new' && <p className="hint">{linkMode?'粘贴公开商品链接即可。支持立领抓绒外套和包耳式耳机三维示意。':'图片、品名、公开链接，任选一项就能开始。'}</p>}
       {mode === 'edit' && (
         <details className="cardPaste">
           <summary>粘贴豆包返回的商品卡</summary>
@@ -1575,7 +1679,7 @@ function ProductForm({ product, close, onSave, mode, products, market, seed, qui
         </div>
       </label>
       {field('name', '有图或链接时可以稍后补充')}
-      {field('url', '粘贴公开商品链接，可选')}
+      {field('url', linkMode ? '粘贴公开商品链接，必填' : '粘贴公开商品链接，可选')}
       <details open={mode === 'edit'}>
         <summary>当地品名、售价和更多资料</summary>
         <div className="duo">
@@ -1612,7 +1716,13 @@ function ProductForm({ product, close, onSave, mode, products, market, seed, qui
           取消
         </button>
         <button disabled={busy} className="btn primary" onClick={commit}>
-          {mode === 'edit' ? '保存修改' : quick ? '开始写广告' : '添加到素材库'}
+          {mode === 'edit'
+            ? '保存修改'
+            : quick
+              ? linkMode || (p.url.trim() && !p.name.trim())
+                ? '用链接做短片'
+                : '开始写广告'
+              : '添加到素材库'}
           <ArrowRight />
         </button>
       </div>
@@ -1646,9 +1756,16 @@ function Library({ product: p, market, go, ask, M, downloadImage, toast, addImag
       {!isDemo(p) && (
         <div className="nextTasks">
           <b>接下来做什么？</b>
+          {publicProduct(p.url) && (
+            <button onClick={() => go('linkFilm')}>
+              <Clapperboard />
+              用链接做短片
+              <ArrowRight />
+            </button>
+          )}
           <button onClick={() => create()}>
             <Clapperboard />
-            做一条 15 秒短片
+            手动编排 15 秒短片
             <ArrowRight />
           </button>
           <button onClick={() => go('radar')}>
@@ -1860,7 +1977,12 @@ function Creative({
   const S = (sec) => remember({ sec })
   const D = (edits) => remember({ edits })
   const H = (value) =>
-    update((old) => ({ ...old, channel: ch, scene: sc.id, hooks: { ...old.hooks, [group]: value } }))
+    update((old) => ({
+      ...old,
+      channel: ch,
+      scene: sc.id,
+      hooks: { ...old.hooks, [group]: value },
+    }))
   const text = board(product, sc, market, ch, sec, hook, topic, ratioChoices),
     k = group + '-' + sec,
     value = typeof edits[k] === 'string' ? edits[k] : text
@@ -2025,7 +2147,10 @@ function Creative({
               placeholder={en}
               onChange={(e) => {
                 if (typeof edits[k] === 'string')
-                  D({ ...edits, [k]: edits[k].replaceAll(hook || en, () => e.target.value || en) })
+                  D({
+                    ...edits,
+                    [k]: edits[k].replaceAll(hook || en, () => e.target.value || en),
+                  })
                 H(e.target.value)
               }}
               maxLength={100}
@@ -2263,7 +2388,10 @@ function RadarView({
           </div>
           <div className="lineHead">
             <Tabs
-              items={{ visual: '视觉线索 ' + vis.length, all: '全部话题 ' + entries.length }}
+              items={{
+                visual: '视觉线索 ' + vis.length,
+                all: '全部话题 ' + entries.length,
+              }}
               active={tab}
               pick={Z}
             />
@@ -2422,7 +2550,11 @@ function Shop({ product, market, open, ask, save, state, update, addDraft, toast
         onChange: (e) =>
           update({
             ...state,
-            [ch]: { ...v, sig, [k]: arr ? e.target.value.split('\n') : e.target.value },
+            [ch]: {
+              ...v,
+              sig,
+              [k]: arr ? e.target.value.split('\n') : e.target.value,
+            },
           }),
       }
     return (
@@ -2454,7 +2586,8 @@ function Shop({ product, market, open, ask, save, state, update, addDraft, toast
       {!isDemo(p) && (!p.enName || !p.facts) && (
         <div className="notice storeHint">
           <span>
-            这是{markets[market]}站的草稿。{p.enName ? '' : '商品名还需核对当地写法。'}
+            这是{markets[market]}站的草稿。
+            {p.enName ? '' : '商品名还需核对当地写法。'}
             {p.facts ? '' : '请补充已核实的卖点。'}
           </span>
           <button

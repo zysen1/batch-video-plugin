@@ -1,0 +1,112 @@
+"""Offline checks for copy, source attribution and empty metric cells."""
+import csv
+from datetime import date
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+if __package__:
+    from .channels import write
+else:
+    from channels import write
+
+
+class ChannelsTest(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.out = Path(temp.name) / '商品'
+        self.prod = dict(name='Fairbuds XL Headphones', color='Forest Green',
+                         category='headphones', images=[{'file':'photo.jpg'}],
+                         url='https://www.fairphone.com/shop/buy-fairbuds-xl-1968?color=237')
+        self.films = {'youtube':'YouTube-Shorts.mp4', 'tiktok':'TikTok.mp4'}
+
+    def output(self, **overrides):
+        kwargs = dict(product=self.prod, trends={}, market='US', films=self.films)
+        kwargs.update(overrides)
+        write(self.out, **kwargs)
+        notes = (self.out/'channels.md').read_text(encoding='utf-8')
+        with (self.out/'7days.csv').open(encoding='utf-8-sig',newline='') as fh:
+            rows = list(csv.DictReader(fh))
+        self.assertEqual(len(rows),7)
+        self.assertTrue(all(None not in r and None not in r.values() for r in rows))
+        self.assertTrue(all(r['状态']=='待办' and not r['播放量'] and not r['公开链接'] for r in rows))
+        self.assertIn('未发布',notes)
+        self.assertIn('授权',notes)
+        return notes,rows
+
+    def test_headphones(self):
+        notes,rows = self.output()
+        for term in ['Fairbuds XL Headphones','Forest Green','https://studio.youtube.com/',
+                     'https://www.tiktok.com/','频道资料','未发布','channel profile',self.prod['url']]:
+            self.assertIn(term,notes)
+        self.assertEqual(rows[0]['时区'],'America/New_York')
+        for i,d in enumerate(rows):
+            self.assertEqual((date.fromisoformat(d['建议日期'])-date.fromisoformat(rows[0]['建议日期'])).days,i)
+        for i,k in [(1,'tiktok'),(2,'youtube')]:
+            self.assertEqual(rows[i]['成片文件'],self.films[k])
+            self.assertIn(self.films[k],notes)
+            self.assertEqual(rows[i+2]['成片文件'],self.films[k])
+            self.assertIn('48 小时',rows[i+2]['任务'])
+            for field in ['标题或封面短句','简介','首条评论']:
+                self.assertTrue(rows[i][field] and rows[i][field] in notes)
+                self.assertNotIn('https://',rows[i][field])
+                self.assertNotEqual(rows[1][field],rows[2][field])
+        self.assertNotIn('noise cancellation',notes.lower())
+        self.assertNotIn('battery life',notes.lower())
+
+    def test_garment_and_reference(self):
+        product = dict(name="Men's Better Sweater Fleece Jacket", color='Stonewash',category='garment')
+        source = dict(title='Layering ideas',url='https://example.org/style',date='2026-10-01',
+                      angle='LAYER UP',reason='先看轮廓',source='Public search')
+        notes,rows=self.output(product=product,market='英国',trends=dict(items=[source],
+                   checkedAt='2026-10-02T12:30Z',errors=['private debug data']))
+        for value in [*source.values(), product['name'],'Stonewash','部分来源','2026-10-02T12:30Z']:
+            self.assertIn(value,notes)
+        self.assertNotIn('private debug',notes)
+        self.assertNotIn('Fairbuds',notes)
+        self.assertEqual(rows[0]['时区'],'Europe/London')
+        self.assertIn('colour',rows[1]['首条评论'])
+        self.assertNotIn('Layering ideas',rows[1]['简介'])
+        self.assertNotIn('Layering ideas',rows[2]['简介'])
+
+    def test_unrecognized_product_and_missing_video(self):
+        notes,rows=self.output(product=dict(name='Orb, "02"',category='other'),market='DE',films=None)
+        self.assertEqual(notes.count('还没有成片'),2)
+        self.assertIn('无可复核的热点',notes)
+        self.assertNotIn('mp4',notes)
+        self.assertEqual(rows[0]['商品'],'Orb, "02"')
+        self.assertTrue(all(not row['成片文件'] for row in rows))
+        for term in ['size guide','sneakers','listening','waterproof','订阅转化率 0%']:
+            self.assertNotIn(term,notes)
+
+    def test_untrusted_text_missing_fields_and_private_urls(self):
+        product=dict(name='=SAMPLE',color='@bad',url='https://store.example/item?access_token=private')
+        items=[dict(title='unsafe',url='javascript:alert(1)'),dict(title='bad',url='https://x:y@x.test')]
+        notes,rows=self.output(product=product,trends={'items':items},films={'tiktok':'/private/store/demo.mp4'})
+        self.assertEqual(rows[0]['商品'],"'=SAMPLE")
+        self.assertEqual(rows[1]['成片文件'],'demo.mp4')
+        self.assertEqual(rows[2]['成片文件'],'')
+        self.assertEqual(notes.count('还没有成片'),1)
+        for term in ['private','unsafe','javascript','@bad','x:y']:
+            self.assertNotIn(term,notes)
+        blank,unused=self.output(product={})
+        self.assertIn('请先替换',blank)
+        self.assertIn('[Product name]',blank)
+
+    def test_long_title(self):
+        _,rows=self.output(product={'name':'Long '+('ABC '*45)})
+        self.assertLessEqual(len(rows[2]['标题或封面短句']),100)
+
+    def test_symlink_cannot_replace_another_file(self):
+        self.out.mkdir()
+        existing=self.out/'existing.csv'
+        existing.write_text('keep',encoding='utf-8')
+        (self.out/'7days.csv').symlink_to(existing)
+        with self.assertRaises(ValueError):
+            self.output()
+        self.assertEqual(existing.read_text(encoding='utf-8'),'keep')
+
+
+if __name__=='__main__':
+    unittest.main()

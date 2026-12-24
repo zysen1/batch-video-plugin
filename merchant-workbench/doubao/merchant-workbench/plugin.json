@@ -1,16 +1,16 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "spotdesk-marketing-423",
-  "version": "4.2.3",
+  "name": "spotdesk-marketing-432",
+  "version": "4.3.2",
   "description": "为跨境电商团队安排新品推广、商品素材、热点短片、广告预算与复盘、达人合作、买家沟通、店铺上新和复购。",
   "extensions": {
     "com.doubao": {
       "displayName": {
-        "zh": "跨境营销 · 灵感成片 4.2.3",
+        "zh": "跨境营销 · 灵感成片 4.3.2",
         "en": "Overseas Marketing for Online Stores"
       },
       "displayDescription": {
-        "zh": "输入商品名、图片或链接，查海外热点、写广告、制作 3D 包装和短片。按当地时间安排发布，记录点击与订单。",
+        "zh": "贴一个商品链接，自动找图、查热点，做两版竖屏短片和 7 天运营计划。可制作服装、耳机三维示意和包装模型。",
         "en": "Turn a product into a seven-day launch plan, editable ads, outreach, video scripts, store drafts and a budget per order."
       },
       "icon": "./com.doubao/assets/icon.png"

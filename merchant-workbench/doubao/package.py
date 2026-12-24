@@ -51,6 +51,8 @@ def safe_files(root):
 def update_shared():
     for source, skill, dest in [
         ('blender/merchant.py','product-studio','scripts'),
+        *((f'blender/{kind}.py','product-studio','scripts') for kind in ('garment','headphones')),
+        *((f'production/{task}.py','product-studio','scripts') for task in ('catalog','signals','channels','link_campaign','reels')),
         ('public/burst.mp3','shot-lab','scripts'),
         ('production/cut.py','shot-lab','scripts'),
         ('production/source.py','shot-lab','scripts'),
@@ -100,6 +102,14 @@ def frontend(folder):
     return web
 
 
+# Doubao caches same-name skills across workbenches. Version the installed
+# studio identifier while keeping the source folder stable for maintainers.
+STUDIO = 'spotdesk-product-studio'
+STUDIO_INSTALL = STUDIO + '-432'
+
+def studio_names(data):
+    return data.replace(STUDIO.encode(), STUDIO_INSTALL.encode())
+
 def prepare(with_web=True, folder=ROOT / 'native-build'):
     update_shared()
     icon = (BENCH / ICON).read_bytes()
@@ -125,7 +135,9 @@ def prepare(with_web=True, folder=ROOT / 'native-build'):
                 require(len(matches)==1 and matches[0].strip() and len(matches[0])<=limit, f'技能字段异常 {name}/{field}')
             for ref in re.findall(r'\]\((\./[^)]+)\)',text):
                 require('..' not in Path(ref).parts and (file.parent/ref).is_file(), f'附录未找到 {name}/{ref}')
-        package[file.relative_to(BENCH)] = file.read_bytes()
+        target = Path(file.relative_to(BENCH).as_posix().replace(STUDIO, STUDIO_INSTALL))
+        package[target] = studio_names(file.read_bytes()) if file.name == 'SKILL.md' else file.read_bytes()
+    skill_names = {n.replace(STUDIO, STUDIO_INSTALL) for n in skill_names}
     require(len(skill_names)==8, '本工作台应提供 8 个技能')
     chat = {}
     chat_meta = json.loads(encode(meta))
@@ -144,7 +156,7 @@ def prepare(with_web=True, folder=ROOT / 'native-build'):
         chat[path] = data
         put(CHAT/path,data)
     if with_web:
-        package[MANIFEST] = (BENCH/MANIFEST).read_bytes()
+        package[MANIFEST] = studio_names((BENCH/MANIFEST).read_bytes())
         cfg = json.loads(package[MANIFEST])
         recs = cfg['reconfig']['recommendations']['persistent']
         require(len(recs)==len(skill_names) and {item['action']['target']['name'] for item in recs}==skill_names,
