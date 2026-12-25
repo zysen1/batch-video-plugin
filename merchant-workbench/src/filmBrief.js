@@ -48,7 +48,7 @@ function modelBrief(recipe, rocket) {
     print: recipe?.print,
   }
   return [
-    '用 spotdesk-product-studio-463 的 scripts/start.sh（Windows 用 start.ps1）加 --packaging 参数启动 merchant.py 建模，首次自动准备独立组件，尺寸单位为毫米。优先复用本次任务中参数匹配的真实模型。' +
+    '用 spotdesk-product-studio-464 的 scripts/start.sh（Windows 用 start.ps1）加 --packaging 参数启动 merchant.py 建模，首次自动准备独立组件，尺寸单位为毫米。优先复用本次任务中参数匹配的真实模型。' +
       (rocket ? '保留 product.glb。' : '用 --frames 48 渲染一圈透明商品图。') +
       '仅用 --help 支持的选项。未确认的尺寸标为打样参数。包装参数 ' +
       JSON.stringify(settings),

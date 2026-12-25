@@ -38,6 +38,7 @@ try {
     const recent = { ...source, title: '野营装备', updatedAt: 1000 }
     const file = { sourceConversation: source, type: 'file', artifactId: 'a1', name: '营灯.mp4' }
     window.calls = []
+    window.opens = []
     window.addEventListener('message', (e) => {
       if (e.source !== frame.contentWindow || e.data?.jsonrpc !== '2.0' || e.data.id == null) return
       const { method, id, params = {} } = e.data
@@ -51,7 +52,9 @@ try {
           hostContext: { platform: 'desktop', theme: 'light', displayMode: 'fullscreen' },
           hostCapabilities: {
             message: {},
-            experimental: { 'doubao/workbench': { listConversations: {}, listArtifacts: {} } },
+            experimental: window.noHistory
+              ? {}
+              : { 'doubao/workbench': { listConversations: {}, listArtifacts: {} } },
           },
         }
       }
@@ -68,9 +71,21 @@ try {
           ? { items: [file, { ...file, artifactId: 'a2', name: '咖啡杯.mp4' }] }
           : { items: [{ ...file, state: 'deleted' }], nextCursor: 'more-media' }
       }
-      // Old hosts sometimes return a successful JSON-RPC envelope for
-      // ui/message without a Doubao submission receipt.
-      frame.contentWindow.postMessage({ jsonrpc: '2.0', id, result }, '*')
+      let error
+      if (method.startsWith('doubao/listWorkbench')) {
+        if (window.mode === 'empty') result = { items: [] }
+        if (window.mode === 'failure') {
+          if (method === 'doubao/listWorkbenchConversations') error = { code: -32001, message: 'unavailable' }
+          else result = { items: [{ missing: 'artifactId' }] }
+        }
+      }
+      // A legacy host can return {} without any submission receipt.
+      if (method === 'ui/message' && window.receipt) result = { _meta: { 'doubao/message': window.receipt } }
+      if (method === 'doubao/deepLink') {
+        window.opens.push(params.url)
+        if (window.rejectOpen) error = { code: -32601, message: 'unsupported' }
+      }
+      frame.contentWindow.postMessage({ jsonrpc: '2.0', id, ...(error ? { error } : { result }) }, '*')
     })
     frame.src = url
   }, app + 'index.html')
@@ -103,14 +118,125 @@ try {
   await frame.getByText('咖啡杯.mp4', { exact: true }).waitFor()
   assert.equal(await button('加载更多').count(), 0)
   const calls = await page.evaluate(() => window.calls)
-  assert.deepEqual(calls.filter(([, cursor]) => cursor), [
-    ['doubao/listWorkbenchConversations', 'same-cursor'],
-    ['doubao/listWorkbenchArtifacts', 'more-media'],
-  ])
+  assert.deepEqual(
+    calls.filter(([, cursor]) => cursor),
+    [
+      ['doubao/listWorkbenchConversations', 'same-cursor'],
+      ['doubao/listWorkbenchArtifacts', 'more-media'],
+    ],
+  )
   assert.equal(calls.filter(([name]) => name === 'ui/message').length, 1)
   assert.equal(calls.filter(([name]) => name === 'doubao/deepLink').length, 0)
+
+  const refresh = async (mode) => {
+    await page.evaluate((mode) => {
+      window.mode = mode
+    }, mode)
+    await button('刷新列表').click()
+  }
+  await refresh('failure')
+  await frame.getByText(/刷新失败/).waitFor()
+  assert.equal(await frame.getByText('咖啡杯.mp4', { exact: true }).count(), 1)
+  await button('商品会话').click()
+  await frame.getByText(/刷新失败/).waitFor()
+  assert.equal(await frame.getByText('随行咖啡杯', { exact: true }).count(), 1)
+  await refresh('empty')
+  await frame.getByText('暂无记录', { exact: true }).waitFor()
+  assert.equal(await frame.getByText(/刷新失败/).count(), 0)
+  await refresh('failure')
+  await frame.getByText('会话列表读取失败').waitFor()
+  await button('素材与成片').click()
+  await frame.getByText('素材列表读取失败').waitFor()
+  await refresh('ok')
+  await button('加载更多').click()
+  await frame.getByText('营灯.mp4', { exact: true }).waitFor()
+
+  // Re-create the iframe to negotiate a host with no history methods.
+  const newPage = async () => {
+    await page.evaluate(() => {
+      window.noHistory = true
+      window.calls = []
+      window.opens = []
+      window.rejectOpen = false
+      document.querySelector('iframe').src = 'about:blank'
+    })
+    await frame.getByRole('navigation').waitFor({ state: 'hidden' })
+    await page.evaluate((url) => {
+      document.querySelector('iframe').src = url
+    }, app + 'index.html')
+    await frame.getByLabel('商品链接', { exact: true }).waitFor()
+  }
+  const send = async (product, id) => {
+    await page.evaluate((conversationId) => {
+      window.receipt = { status: 'submitted', conversationId }
+    }, id)
+    await frame.getByLabel('商品链接', { exact: true }).fill(product)
+    await button('开始制作').click()
+    await button('发给豆包').click()
+    await dialog.waitFor({ state: 'hidden' })
+    await frame.getByRole('navigation').getByRole('button', { name: '我的项目' }).click()
+    await frame.getByText('当前豆包未提供会话列表').waitFor()
+  }
+  await newPage()
+  const first = 'https://shop.example.org/tripod?variant=blue'
+  const second = 'https://shop.example.org/tripod?variant=orange'
+  const id = '786234567891234567891'
+  await send(first, id)
+  const receipts = frame.locator('.session .recentRow')
+  const firstRow = receipts.filter({ hasText: first })
+  const open = firstRow.getByRole('button', { name: '打开原会话' })
+  await open.waitFor()
+  assert.deepEqual(await page.evaluate(() => window.opens), [])
+  await open.click()
+  await page.waitForFunction(() => window.opens.length === 1)
+  assert.deepEqual(await page.evaluate(() => window.opens), [
+    'sslocal://flow/chat/chat_page?conversation_id=' + id,
+  ])
+  await button('素材与成片').click()
+  await frame.getByText('当前豆包未提供素材列表').waitFor()
+  assert.equal(
+    (await page.evaluate(() => window.calls)).filter(([method]) => method.startsWith('doubao/listWorkbench'))
+      .length,
+    0,
+  )
+  await page.evaluate(() => {
+    window.rejectOpen = true
+  })
+  await open.click()
+  await frame.getByText(/未能打开会话，请从豆包左侧/).waitFor()
+  assert.equal(await page.evaluate(() => window.opens.length), 2)
+  await frame.getByRole('navigation').getByRole('button', { name: '创作台' }).click()
+  await page.waitForTimeout(2050) // Keep the host submit rate limit intact.
+  await frame.getByLabel('商品链接', { exact: true }).fill(second)
+  await page.evaluate(() => {
+    window.receipt = { status: 'submitted' }
+  })
+  await button('开始制作').click()
+  await button('发给豆包').click()
+  await dialog.waitFor({ state: 'hidden' })
+  await frame.getByRole('navigation').getByRole('button', { name: '我的项目' }).click()
+  await button('商品会话').click()
+  const secondRow = receipts.filter({ hasText: second })
+  await secondRow.getByText('从左侧「最近」打开').waitFor()
+  assert.equal(await secondRow.getByRole('button').count(), 0)
+  assert.equal(await open.count(), 1)
+  for (const width of [1024, 320]) {
+    await page.setViewportSize({ width, height: 780 })
+    assert.ok(await frame.locator('html').evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+    if (process.env.HISTORY_SHOTS)
+      await page.screenshot({ path: process.env.HISTORY_SHOTS + '-' + width + '.png' })
+  }
+  for (const bad of [12, {}, '  ', '..', 'x&open_new_conversation=1']) {
+    await newPage()
+    await send(first, bad)
+    await firstRow.getByText('从左侧「最近」打开').waitFor()
+    assert.equal(await firstRow.getByRole('button').count(), 0)
+    assert.deepEqual(await page.evaluate(() => window.opens), [])
+  }
   assert.deepEqual(failures, [])
-  console.log('PASS desk history / legacy receipt / unavailable navigation / paging / overlaps / filters')
+  console.log(
+    'PASS desk history / paging / overlaps / filters / failed refresh / empty / unsupported / receipt deep links / invalid IDs',
+  )
 } finally {
   await browser.close()
 }

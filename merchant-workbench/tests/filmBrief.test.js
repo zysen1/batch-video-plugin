@@ -121,7 +121,7 @@ test('Rocket uses the labelled model, the actual scene script and independently 
   const { text, labelImage } = brief()
   assert.equal(labelImage, recipe.label)
   for (const value of [
-    'spotdesk-product-studio-463',
+    'spotdesk-product-studio-464',
     'merchant.py',
     'spotdesk-shot-lab',
     'landing.py',

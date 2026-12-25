@@ -1,6 +1,6 @@
 // The workbench runs inside the Doubao host's opaque-origin iframe. Only the
 // foreground user action should trigger send/open/save. No credentials here.
-import { DoubaoExtensions } from '@doubao-dev/doubao-mcp-extensions'
+import { DoubaoExtensions, DoubaoSchemeRoute, toSchemeUrl } from '@doubao-dev/doubao-mcp-extensions'
 import { App } from '@modelcontextprotocol/ext-apps'
 
 let connecting
@@ -12,8 +12,8 @@ function report(changes = {}) {
   for (const change of listeners) change(context)
 }
 
-// Only use links the host generated for the source conversation. An artifact's
-// URL can be signed, expired, or external. Never fetch it or embed a thumbnail.
+// Only the host's source conversation or submitted receipt determines where
+// to return. An artifact's URL may be signed or external. Never fetch it.
 function conversationOpener(sdk, conversation) {
   const link = conversation?.openLink
   if (!link || !sdk.deepLink.supports(link)) return null
@@ -23,11 +23,25 @@ function conversationOpener(sdk, conversation) {
   }
 }
 
+function receiptOpener(sdk, id) {
+  // Keep the opaque string intact, especially IDs larger than MAX_SAFE_INTEGER.
+  // Never send the product URL, title, or a guessed recent conversation.
+  if (typeof id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,255}$/.test(id)) return null
+  try {
+    const openLink = toSchemeUrl(DoubaoSchemeRoute.ChatPage, { conversation_id: id })
+    return conversationOpener(sdk, { openLink })
+  } catch {
+    // Optional navigation must never change a successful submission receipt.
+    return null
+  }
+}
+
 function artifactType(item) {
   const mime = item.file?.contentType || ''
   const name = item.name || ''
   if (item.type === 'video' || /^video\//i.test(mime) || /\.(mp4|m4v|webm|mov)$/i.test(name)) return 'video'
-  if (item.type === 'image' || /^image\//i.test(mime) || /\.(png|jpe?g|gif|webp|avif)$/i.test(name)) return 'image'
+  if (item.type === 'image' || /^image\//i.test(mime) || /\.(png|jpe?g|gif|webp|avif)$/i.test(name))
+    return 'image'
   if (item.type === 'document' || /\.(md|html?|pdf|csv|docx?|xlsx?|pptx?)$/i.test(name)) return 'document'
   return item.type === 'link' ? 'link' : 'file'
 }
@@ -47,7 +61,9 @@ async function historyPage(sdk, kind, cursor, conversationId) {
     if (typeof conversationId !== 'string' || !conversationId.trim()) return { items: [] }
     params.session_id = conversationId
   }
-  const { items, nextCursor } = await bench[method](params, { timeout: 9000 })
+  const result = await bench[method](params, { timeout: 9000 })
+  if (result?.isError || result?.ok === false) throw Error('记录读取失败')
+  const { items, nextCursor } = result
   const rows = []
   for (const item of items) {
     const source = isMedia ? item.sourceConversation : item
@@ -72,7 +88,7 @@ async function historyPage(sdk, kind, cursor, conversationId) {
 
 async function start() {
   const app = new App(
-    { name: 'spotdesk-marketing', version: '4.6.3' },
+    { name: 'spotdesk-marketing', version: '4.6.4' },
     { availableDisplayModes: ['fullscreen'] },
     { autoResize: false },
   )
@@ -140,13 +156,14 @@ async function start() {
         // A timeout can occur after the host accepted a message. Never replay.
         throw new Error('未确认任务状态，请先检查豆包会话，避免重复发送。')
       }
-      const status = result?._meta?.['doubao/message']?.status
+      const receipt = result?._meta?.['doubao/message']
+      const status = receipt?.status
       if (result?.isError || status === 'cancelled') throw new Error('豆包取消或拒绝了本次任务。')
       if (status === 'drafted') throw new Error('已填入豆包草稿，请在输入框中确认发送。')
       // A standard MCP Apps acknowledgement may be empty. Only the explicit
       // Doubao submitted receipt proves that the input layer sent our task.
       if (status !== 'submitted') throw new Error('豆包没有返回提交状态，请先查看会话和草稿，避免重复发送。')
-      return { status }
+      return { status, open: receiptOpener(sdk, receipt.conversationId) }
     },
     async open(url) {
       if (!caps.openLinks) throw new Error('当前宿主不支持打开链接。')

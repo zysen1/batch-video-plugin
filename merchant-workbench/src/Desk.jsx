@@ -556,8 +556,13 @@ function App() {
           ['recent', loadProjects],
           ['artifacts', loadFiles],
         ].map(async ([key, load]) => {
-          const result = await h.historyPage(key).catch(() => null)
-          if (pid.current === id) load(mergeHistory(result))
+          try {
+            const result = await h.historyPage(key)
+            if (pid.current === id) load(mergeHistory(result))
+          } catch {
+            // A failed refresh must not discard an earlier page or its cursor.
+            if (pid.current === id) load((previous) => ({ ...previous, failed: true }))
+          }
         }),
       )
     } catch {
@@ -625,6 +630,7 @@ function App() {
   }
   function go(next) {
     close()
+    notify('')
     show(next)
     window.scrollTo({ top: 0, behavior: 'instant' })
     if (next === 'files' && api) refresh(api)
@@ -733,6 +739,8 @@ function App() {
         // The host can withdraw navigation support while this page is open.
       }
     }
+    // A receipt identifies the submitted product, not the resulting chat title.
+    if (item.kind) return say('未能打开会话，请从豆包左侧「最近」进入。')
     const title = item.type ? projects?.find((p) => p.id === item.conversationId)?.title : item.title
     say(
       title ? '请在豆包左侧「最近」查找“' + title.slice(0, 35) + '”' : '请在豆包左侧「最近」打开原商品会话。',
@@ -764,13 +772,14 @@ function App() {
     lock.current = true
     try {
       const reply = await api.send(task, popup === 'film' ? photo?.url : null)
-      const name = product.trim() || photo?.name || '本次商品'
+      const name = product.trim() || (popup === 'film' && photo?.name) || '本次商品'
       record((old) =>
         [
           {
             title: name,
             kind: flow.title,
-            status: reply.status,
+            open: reply.open,
+            market,
             at: Date.now(),
           },
           ...old,
@@ -859,6 +868,19 @@ function App() {
     </div>
   ) : null
   const fileList = activeHistory?.items
+  const listName = group === '商品会话' ? '会话列表' : '素材列表'
+  const historyNotice =
+    !hosted || fileList?.length
+      ? ''
+      : updating
+        ? '正在读取' + listName
+        : !api
+          ? '暂未连上豆包'
+          : activeHistory?.failed
+            ? listName + '读取失败'
+            : !activeHistory
+              ? '当前豆包未提供' + listName
+              : ''
   const matches = (fileList || []).filter((x) => x.title.toLowerCase().includes(query.trim().toLowerCase()))
   const taskItem = (row, k) => (
     <div className="projectLine" key={row.id || k}>
@@ -1189,16 +1211,18 @@ function App() {
                   </button>
                 ))}
               </div>
-              <div className="find">
-                <Search size={16} />
-                <input
-                  type="search"
-                  value={query}
-                  onChange={(e) => search(e.target.value)}
-                  placeholder="搜索当前列表"
-                  aria-label="搜索当前列表"
-                />
-              </div>
+              {(fileList || query) && (
+                <div className="find">
+                  <Search size={16} />
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(e) => search(e.target.value)}
+                    placeholder="搜索当前列表"
+                    aria-label="搜索当前列表"
+                  />
+                </div>
+              )}
               {hosted && (
                 <button className="icon" onClick={() => refresh()} aria-label="刷新列表" disabled={updating}>
                   <RefreshCw size={17} className={updating ? 'spin' : ''} />
@@ -1206,8 +1230,18 @@ function App() {
               )}
             </div>
             <div className="panel">
+              {activeHistory?.failed && !!fileList?.length && (
+                <p className="historyStatus" role="status">
+                  刷新失败，仍显示上次读取的记录。
+                </p>
+              )}
               {matches.length ? (
                 matches.map(taskItem)
+              ) : historyNotice ? (
+                <div className="historyStatus" role="status">
+                  <strong>{historyNotice}</strong>
+                  {!updating && <span>从豆包左侧「最近」打开原商品会话。</span>}
+                </div>
               ) : (
                 <div className="empty">
                   <FolderOpen size={29} />
@@ -1217,10 +1251,10 @@ function App() {
                         ? '已加载的记录中没有匹配项'
                         : '没有匹配的结果'
                       : fileList
-                        ? '还没有可显示的内容'
-                        : hosted
-                          ? '暂时未读到豆包记录'
-                          : '在豆包工作里打开此页'}
+                        ? activeHistory.nextCursor
+                          ? '本页暂无记录'
+                          : '暂无记录'
+                        : '在豆包工作里打开此页'}
                   </h3>
                   <p>
                     {query
@@ -1252,9 +1286,22 @@ function App() {
               <div className="panel session">
                 <h3>本次已提交的任务</h3>
                 {log.map((r, i) => (
-                  <p key={i}>
-                    {r.kind} · {r.title}
-                  </p>
+                  <div className="recentRow" key={i}>
+                    <span className="recentLabel">
+                      <strong>
+                        {r.kind} · {markets[r.market][0]} ·{' '}
+                        {new Date(r.at).toLocaleTimeString('zh-CN', { timeZone: markets[r.market][1] })}
+                      </strong>
+                      <small title={r.title}>{r.title}</small>
+                    </span>
+                    {r.open ? (
+                      <button className="more" onClick={() => enter(r)}>
+                        打开原会话 <ArrowUpRight size={15} />
+                      </button>
+                    ) : (
+                      <small>从左侧「最近」打开</small>
+                    )}
+                  </div>
                 ))}
               </div>
             )}
