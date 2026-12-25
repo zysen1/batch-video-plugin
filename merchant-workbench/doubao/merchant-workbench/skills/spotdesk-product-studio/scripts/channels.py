@@ -325,7 +325,7 @@ def revision_calendar(path, channel, hook=None, cta=None, first=None, old_cta=No
     return header,rows
 
 
-def write(out:Path, product:dict, trends:dict, market:str, films:dict=None, *, calendar=None):
+def write(out:Path, product:dict, trends:dict, market:str, films:dict=None, *, calendar=None, campaign=None):
     """Write two local files for a single product. Missing media stays pending."""
     out=Path(out)
     out.mkdir(parents=True,exist_ok=True)
@@ -350,6 +350,16 @@ def write(out:Path, product:dict, trends:dict, market:str, films:dict=None, *, c
             creative[key]=tuple(text.replace('```','ˋˋˋ') for text in post[9:12])
         date=datetime.strptime(rows[0][0],'%Y-%m-%d').date()
         zone=_md(_line(rows[0][1],64))
+    if campaign:
+        for key,platform in [('youtube','YouTube Shorts'),('tiktok','TikTok')]:
+            title=campaign['hook']
+            description=campaign['subline']+' '+campaign['cta']
+            if key=='youtube' and len(name)+len(title)<=97 and name.lower() not in title.lower():
+                title=name+' | '+title
+            creative[key]=(title,description,creative[key][2])
+            if calendar:
+                post=next(row for row in rows if row[5]==platform and row[8])
+                post[9:11]=[_csv(title),_csv(description)]
     tt,yt = (_filename(films,key) for key in ('tiktok','youtube'))
     label = _md(name)+(' · '+_md(color) if color and color.casefold() not in name.casefold() else '')
     warning = '\n**缺少已核实的商品名。请先替换文案中的占位符。**\n' if name=='[Product name]' else ''

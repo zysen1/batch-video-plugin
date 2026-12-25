@@ -127,6 +127,49 @@ def _cuts(folder,rows,info):
     return cuts
 
 
+def _campaign(folder,info,escape):
+    if not info.get('campaign'):
+        return '',0
+    if __package__:
+        from . import creatives
+    else:
+        import creatives
+    hashes=info.get('campaignHashes')
+    if (info['campaign']!=creatives.BRIEF or info.get('posters')!=creatives.POSTERS
+            or not isinstance(hashes,dict)):
+        raise ValueError('营销图记录缺失。')
+    data=creatives.load(folder/creatives.BRIEF)
+    if (data['method']!=info.get('method') or
+            creatives.digest(folder/creatives.BRIEF)!=hashes.get(creatives.BRIEF)):
+        raise ValueError('营销文件与制作记录不一致。')
+    method,summary=creatives.METHODS[data['method']]
+    text=f'<div class="idea"><b>{method}</b>　{summary}<br><small>{escape(creatives.evidence(data))}</small></div>'
+    text+='<div class="campaignImages">'
+    total=0
+    for size,name in creatives.POSTERS.items():
+        path=folder/name
+        if (path.is_symlink() or not path.is_file() or not 0<path.stat().st_size<=16*1024*1024
+                or creatives.digest(path)!=hashes.get(name)):
+            raise ValueError('营销图与制作记录不一致。')
+        src=name
+        if path.stat().st_size < 1500000:
+            body=path.read_bytes()
+            total+=len(body)
+            src='data:image/jpeg;base64,'+base64.b64encode(body).decode('ascii')
+        text+=f'<a href="{name}"><img alt="{size} 营销图" src="{src}"><span>{size} 原图</span></a>'
+    text+='</div>'
+    if data['examples']:
+        text+=f'<details><summary>方法参考 · {len(data["examples"])} 条</summary>'
+        for row in data['examples']:
+            meta=' · '.join(escape(s) for s in (row['platform'],row['date'],row['metric']) if s)
+            text+=f'<p class="meta">{meta}<br><a href="{escape(row["url"])}" target="_blank" rel="noopener noreferrer">{escape(row["title"])}</a>'
+            if row['reason']:
+                text+='　'+escape(row['reason'])
+            text+='</p>'
+        text+='</details>'
+    return text,total
+
+
 def write(folder,p,trends,info):
     folder=Path(folder)
     if any((folder/name).is_symlink() for name in ('7days.csv','README.md','打开审片.html','运营日历.md')):
@@ -143,8 +186,14 @@ def write(folder,p,trends,info):
                 next((i for i,c in enumerate(cuts) if c['file']),0))
     # Check the combined byte budget before opening either video. Keep large
     # projects usable in their original directory without reading whole files.
-    embed=sum((folder/c['file']).stat().st_size for c in cuts if c['file'])<LIMIT
+    campaign,poster_size=_campaign(folder,info,escape)
+    embed=poster_size+sum((folder/c['file']).stat().st_size for c in cuts if c['file'])<LIMIT
     page=HEAD+'<article><section><nav class="versions">'
+    if campaign:
+        page=page.replace('</style>','''.campaignImages{display:flex;gap:20px;margin:14px 0;align-items:end}
+.campaignImages a{display:grid;gap:5px;font-size:13px;color:#214939}
+.campaignImages img{height:min(24vh,190px,47vw);width:auto;border-radius:8px;box-shadow:0 1px 6px #0001}
+</style>''')
     for i,cut in enumerate(cuts):
         page+=f'<button aria-selected="{str(i==active).lower()}" onclick="choose({i})">{cut["channel"]}</button>'
     page+='<button id="copy" class="copy">复制文案</button></nav>'
@@ -169,7 +218,9 @@ def write(folder,p,trends,info):
     page+=f"<small>{escape(info['market'])}　 /　{escape(p.get('color',''))}　 /　{len(p['images'])} 张商品图</small><h1>{escape(p['name'])}</h1>"
     items=trends.get('items',[])
     ref=items[0] if items else None
-    if ref and urlsplit(ref['url']).scheme=='https':
+    if campaign:
+        page+=campaign
+    elif ref and urlsplit(ref['url']).scheme=='https':
         page+=f"""<div class="idea"><b>{escape(ref['angle'])}</b>　{escape(ref['reason'])}
         <a target="_blank" rel="noopener noreferrer" href="{escape(ref['url'])}">{escape(ref['source'])} · {escape(ref['date'][:10])}</a></div>"""
     else:page+='<p>未发现可核实的近期报道，沿用商品本身的卖点。</p>'
@@ -200,6 +251,9 @@ def write(folder,p,trends,info):
     _calendar(folder,p,rows)
     md=['# 商品短片','','[打开审片](打开审片.html)　[运营日历](运营日历.md)　[运营草稿](channels.md)　[七天表](7days.csv)','']
     md+=[f"- [{cut['channel']}]({cut['file']})" for cut in cuts if cut['file']]
+    if campaign:
+        md+=['','　'.join(f'[{size} 营销图]({name})' for size,name in info['posters'].items()),
+             '[营销方法和参考](campaign.json)　'+_markdown(info['evidence'])]
     if info['model']:md+=['','[Blender](model/product.blend)　[GLB](model/product.glb)　[建模依据](model/recipe.json)']
     md+=['','[商品图来源](product.json)　[近期报道](trends.json)　[制作记录](report.json)','',info['disclosure']]
     (folder/'README.md').write_text('\n'.join(md)+'\n',encoding='utf-8')

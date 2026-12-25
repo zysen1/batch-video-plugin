@@ -9,9 +9,9 @@ import shutil
 import tempfile
 
 if __package__:
-    from . import channels, reels, review
+    from . import channels, reels, review, creatives
 else:
-    import channels, reels, review
+    import channels, reels, review, creatives
 
 CLIPS = {'tiktok': 'TikTok.mp4', 'youtube': 'YouTube-Shorts.mp4'}
 SEQUENCE = 'model/frames/%04d.png'
@@ -146,15 +146,33 @@ def _assets(src,work,product,report):
     return filenames
 
 
-def run(source,destination,channel,tools,*,hook=None,cta=None,start_date=None):
-    if channel not in CLIPS:
+def _carry_campaign(src,work,report):
+    if not any(key in report for key in ('campaign','posters','campaignHashes')):
+        return
+    hashes=report.get('campaignHashes')
+    if (report.get('campaign')!=creatives.BRIEF or report.get('posters')!=creatives.POSTERS
+            or not isinstance(hashes,dict)):
+        raise ValueError('原项目的营销素材清单不完整。')
+    for name in [creatives.BRIEF,*creatives.POSTERS.values()]:
+        copied=_copy(src,work,name,limit=creatives.LIMIT if name==creatives.BRIEF else 16*MB)
+        if hashes.get(name)!=creatives.digest(copied):
+            raise ValueError('原项目的营销文件与记录不一致。')
+    if creatives.load(work/creatives.BRIEF)['method']!=report.get('method'):
+        raise ValueError('原项目的营销方法与记录不一致。')
+
+
+def run(source,destination,channel,tools,*,hook=None,cta=None,start_date=None,campaign=None):
+    brief=creatives.load(campaign) if campaign is not None else None
+    if brief and any(v is not None for v in (channel,hook,cta)):
+        raise ValueError('--campaign 将重做两条短片和两张图，请勿同时指定单条视频的修改参数。')
+    if not brief and channel not in CLIPS:
         raise ValueError('请选择 --channel tiktok 或 --channel youtube。')
-    if all(v is None for v in (hook,cta,start_date)):
+    if not brief and all(v is None for v in (hook,cta,start_date)):
         raise ValueError('至少提供一项改动，如 --hook、--cta 或 --start-date。')
     hook,cta,first=_text(hook,'开场'),_text(cta,'收尾'),_day(start_date)
     src,out=_paths(source,destination)
     ff,_,tool_info=tools
-    if (hook or cta) and not ff:
+    if (hook or cta or brief) and not ff:
         raise ValueError('本机缺少已缓存的剪辑组件，仍可单独调整七天排期。')
     print('1/3 核对原项目和素材清单',flush=True)
     report=_json(src,'report.json')
@@ -172,6 +190,8 @@ def run(source,destination,channel,tools,*,hook=None,cta=None,start_date=None):
         for name in ('product.json','trends.json'):
             _copy(src,work,name,limit=4*MB)
         images=_assets(src,work,product,report)
+        if not brief:
+            _carry_campaign(src,work,report)
         timelines={}
         for key,movie in CLIPS.items():
             stem=movie[:-4]
@@ -181,10 +201,10 @@ def run(source,destination,channel,tools,*,hook=None,cta=None,start_date=None):
             expected=reels.opening_spec(style,report['model'],key=='youtube') if style else None
             if timelines[key][0].get('opener')!=expected:
                 raise ValueError('原项目的开场创意与分镜不一致。')
-            if key!=channel or not (hook or cta):
+            if not brief and (key!=channel or not (hook or cta)):
                 for path in (movie,manifest,stem+'-check.jpg'):
                     _copy(src,work,path)
-        shots=timelines[channel]
+        shots=timelines[channel or 'tiktok']
         calendar=channels.revision_calendar(_file(src,'7days.csv',4*MB),channel,
                                             hook,cta,first,shots[-1].get('cta'))
         if hook:
@@ -192,18 +212,25 @@ def run(source,destination,channel,tools,*,hook=None,cta=None,start_date=None):
             shots[0].pop('topicSource',None)
         if cta:
             shots[-1].update(headline=cta,shot=cta,cta=cta)
-        if hook or cta:
+        if brief:
+            print('2/3 沿用原商品素材，制作双平台短片与两版海报',flush=True)
+            for key in CLIPS:
+                reels.compose(ff,work,product,key=='youtube',report['model'],trends,
+                              style=report.get('style'),campaign=brief)
+            report.update(creatives.write(ff,work,product,brief))
+        elif hook or cta:
             print('2/3 只重剪 '+CLIPS[channel]+'，沿用原镜头和时长',flush=True)
             reels.compose(ff,work,product,channel=='youtube',report['model'],trends,
                           previous=shots,style=report.get('style'))
         else:
             print('2/3 只调整排期，两条视频保持原样',flush=True)
         print('3/3 同步发布稿、七天表和审片页',flush=True)
-        channels.write(work,product,trends,report['market'],CLIPS,calendar=calendar)
-        fields=[key for key,value in [('hook',hook),('cta',cta),('startDate',first)] if value]
-        report['revision']=dict(channel=channel,hook=shots[0].get('hook'),cta=shots[-1].get('cta'),
+        channels.write(work,product,trends,report['market'],CLIPS,calendar=calendar,campaign=brief)
+        fields=[key for key,value in [('hook',hook),('cta',cta),('startDate',first),('campaign',brief)] if value]
+        report['revision']=dict(channel=channel or 'both',hook=brief['hook'] if brief else shots[0].get('hook'),
+                                cta=brief['cta'] if brief else shots[-1].get('cta'),
                                 startDate=calendar[1][0][0],changed=fields)
-        report['tools']={**tool_info,'encoder':'cached' if hook or cta else 'skipped',
+        report['tools']={**tool_info,'encoder':'cached' if hook or cta or brief else 'skipped',
                          'blender':'reused' if report['model'] else 'skipped','offline':True}
         report.setdefault('notes',[])
         (work/'report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')

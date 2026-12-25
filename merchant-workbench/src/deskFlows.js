@@ -1,5 +1,5 @@
 // Keep the startup page independent of the studio, Three.js and demo media.
-const studio = 'spotdesk-product-studio-464'
+const studio = 'spotdesk-product-studio-500'
 const markets = {
   US: '美国 · 美式英语',
   GB: '英国 · 英式英语',
@@ -92,7 +92,7 @@ export const flows = [
     id: 'review',
     title: '数据复盘',
     desc: '对照花费、访问和订单，决定下一步',
-    skill: 'spotdesk-acquisition',
+    skill: 'spotdesk-acquisition-500',
     fields: [
       select('period', '统计范围', ['近 7 天', '近 30 天', '自定义周期']),
       text('stats', '汇总数据', '按渠道填日期、币种、花费、访问、订单、收入。留空生成待填表', true),
@@ -109,7 +109,7 @@ const linkLike =
 
 // Match the public URL rules in production/catalog.py. DNS and redirects
 // are checked by the local collector, never by this form.
-function checkLink(value) {
+export function checkLink(value) {
   try {
     const url = new URL(value)
     const host = url.hostname
@@ -134,7 +134,7 @@ function checkLink(value) {
   }
 }
 
-function clean(value, label, limit = 240) {
+export function clean(value, label, limit = 240) {
   if (value == null) return ''
   if (typeof value !== 'string' || controls.test(value)) throw Error('请检查' + label + '中的文字。')
   const trimmed = value.trim()
@@ -142,7 +142,7 @@ function clean(value, label, limit = 240) {
   return trimmed
 }
 
-function assertPlain(value) {
+export function assertPlain(value) {
   if (
     linkLike.test(value) ||
     /(?:@[^\s@]+\.|(?:密码|验证码|令牌|token|secret|api[_ -]?key|password)\s*[:=：])/i.test(value)

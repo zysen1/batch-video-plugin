@@ -155,7 +155,76 @@ def label(t,end,text,x,y,size,ink,motion=0,hero=False,stretch=100):
     return line(t,end,position+rf'\fn{font}\fs{size}\b{0 if hero else 1}\fscx{stretch}'+color(ink),text,3)
 
 
-def plan(product,model,yt,angle,*,style=None):
+def campaign_photos(data,photos):
+    """Prioritise gallery captions matching the approved copy, never reference media."""
+    def words(text):
+        return set(re.findall(r'[a-z]{3,}',text.lower())) - {
+            'the','and','your','this','with','you','what','how','from','for','look','see','take','more'}
+    focus=words(data['hook']+' '+data['headline'])
+    details=words(data['subline']+' '+data['cta'])
+    def rank(item):
+        alt=clean(item.get('alt'),350)
+        tokens=words(alt)
+        location=bool(re.search(r'\b(?:using|riding|walking|worn|wearing|forest|beach|shore|street|outdoors)\b',alt,re.I))
+        return -len(tokens & focus),-len(tokens & details),not location
+    return sorted(photos,key=rank)
+
+
+def _campaign_plan(data,main,products,close,scenes,worn,kind,model,yt):
+    """Apply the chosen structure to this gallery. Do not reuse reference media."""
+    method=data['method']
+    lived=campaign_photos(data,scenes+worn if yt else (scenes+worn)[::-1])
+    close=campaign_photos(data,close)
+    shots=[]
+    used=set()
+    def photo(options,n,headline='',*,required=False,macro=False,closing=False):
+        item=next((o for o in options if o['file'] not in used),None)
+        if item is None:
+            if not required:
+                return
+            item=main
+        title,caption=feature(item,kind)
+        if not title:
+            for pattern,label_ in ((r'low mode','Low angle'),(r'load hook','The load hook'),
+                                   (r'cross body strap','Over the shoulder'),(r'side pocket','Side pocket')):
+                if re.search(r'\b'+pattern+r'\b',clean(item.get('alt'),350),re.I):
+                    title=label_
+                    break
+        if closing or item in lived:
+            caption=''
+        zoom=1.4 if macro and item==main and not wide_subject(item) else 1
+        shots.append((item,n,headline or title or 'A closer look',caption,zoom))
+        used.add(item['file'])
+    def orbit():
+        if model:
+            shots.append((None,48,'In motion','3D STUDY',1))
+        else:
+            photo(products+close+lived,38 if yt else 30,'Another angle')
+    start={'demo':[main], 'scene':lived+[main],
+           'problem':campaign_photos(data,close+lived)+[main]}.get(method,[])
+    photo(start,64 if yt else 50,data['hook'],required=True)
+    if method=='problem':
+        photo([main]+products,44 if yt else 32,data['headline'],required=True,macro=main['file'] in used)
+        photo(close,43 if yt else 34,required=bool(close),macro=True)
+        orbit()
+        photo(lived,42 if yt else 30,'In use')
+    elif method=='demo':
+        photo(close+products,48 if yt else 37,required=True,macro=True)
+        photo(close+products,41 if yt else 31)
+        orbit()
+        photo(lived+[main],48 if yt else 34,data['headline'],required=True)
+    elif method=='scene':
+        photo(lived+products,52 if yt else 42,data['headline'],required=True,macro=not lived)
+        orbit()
+        photo(close+products,43 if yt else 33,required=True,macro=True)
+        photo(lived,38 if yt else 28,'In use')
+    else:
+        raise ValueError('未知的营销方法。')
+    photo([main],61 if yt else 51,data['cta'],required=True,closing=True)
+    return shots
+
+
+def plan(product,model,yt,angle,*,style=None,campaign=None):
     """Distinct cuts for a quick social hook and a longer buying guide."""
     pics=[]
     seen=set()
@@ -201,6 +270,8 @@ def plan(product,model,yt,angle,*,style=None):
         close.sort(key=lambda i:feature(i,kind)[0] not in ('Laptop storage','Inside the bag'))
     elif angle and kind=='backpack' and re.search('TRIP|TRAVEL|PACKING',angle,re.I):
         close.sort(key=lambda i:feature(i,kind)[0] not in ('Boarding pass','On a suitcase'))
+    if campaign:
+        return _campaign_plan(campaign,main,products,close,scenes,worn,kind,model,yt)
     size=capacity(product)
     opening,final,question={
         'pet_trailer':('A ride for two?', 'Bring your co-pilot?', 'Check the fit for your pet and bike.'),
@@ -544,7 +615,7 @@ def add_opener(spec,folder,wd,inputs,filters,index,product_path):
                    f"offset={lead/FPS:.6f},format=yuv420p[styled]")
 
 
-def compose(ffmpeg,folder,p,yt,model,trends,*,previous=None,style=None):
+def compose(ffmpeg,folder,p,yt,model,trends,*,previous=None,style=None,campaign=None):
     folder=Path(folder).resolve()
     output='YouTube-Shorts' if yt else 'TikTok'
     ideas=[r for r in (trends or {}).get('items',[]) if isinstance(r,dict) and
@@ -558,7 +629,7 @@ def compose(ffmpeg,folder,p,yt,model,trends,*,previous=None,style=None):
     opener=opening_spec(style,model,yt) if style else None
     lead=opener['leadFrames'] if opener else 0
     if previous is None:
-        shots=plan(p,model,yt,angle,style=style)
+        shots=plan(p,model,yt,'' if campaign else angle,style=style,campaign=campaign)
     else:
         # A revision follows the saved shot list, even when today's automatic
         # shot planner would select different photos or a different opening.
@@ -597,7 +668,8 @@ def compose(ffmpeg,folder,p,yt,model,trends,*,previous=None,style=None):
                     item.update(_mode='wide',_flat=item.get('_flat') or palette(p)[0 if dark else 1],
                                 _dark=dark or item.get('_dark',False))
                 shot=(item,n,title,tag,zoom)
-            exact=bool(previous and (previous[i].get('hook') or previous[i].get('cta')))
+            exact=bool((campaign and title in (campaign['hook'],campaign['headline'],campaign['cta']))
+                       or previous and (previous[i].get('hook') or previous[i].get('cta') or previous[i].get('campaignTitle')))
             caption_start=(lead+opener['blendFrames'])/FPS if opener and i==0 else start
             bg,lower,upper=graphic(caption_start,stop,shot,i,len(shots),p,yt,exact=exact)
             front+=upper
@@ -648,9 +720,17 @@ def compose(ffmpeg,folder,p,yt,model,trends,*,previous=None,style=None):
             if zoom!=1:
                 record['zoom']=zoom
             if previous is not None:
-                for key in ('hook','cta','topicSource'):
+                for key in ('hook','cta','topicSource','method','campaignTitle'):
                     if key in previous[i]:
                         record[key]=previous[i][key]
+            elif campaign:
+                record['method']=campaign['method']
+                if i==0:
+                    record['hook']=title
+                elif i==len(shots)-1:
+                    record['cta']=title
+                elif title==campaign['headline']:
+                    record['campaignTitle']=True
             elif angle and title.casefold()==angle.casefold():
                 record['topicSource']=ideas[0]['url']
             timeline.append(record)

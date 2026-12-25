@@ -1,0 +1,588 @@
+.reach {
+  --accent: #087765;
+  --border: #dce5e2;
+  min-height: 100dvh;
+  background: linear-gradient(#fff 0, #f5f8f7 240px);
+  color: #152e29;
+}
+.reach header {
+  background: #fff;
+  border-bottom: 1px solid #eaf0ed;
+}
+.rbar,
+.reachMain {
+  width: min(1060px, 92%);
+  margin: auto;
+}
+.rbar {
+  height: 70px;
+  display: flex;
+  align-items: center;
+}
+.rbar nav {
+  margin-left: clamp(36px, 5vw, 74px);
+  gap: 32px;
+}
+.rbar nav button {
+  font-size: 15px;
+}
+.reachLinks {
+  margin-left: auto;
+  display: flex;
+  gap: 24px;
+  align-items: center;
+}
+.reachLinks button {
+  font-size: 14px;
+  font-weight: 500;
+  color: #516560;
+}
+.reachLinks button:hover,
+.reach button.altAction:hover {
+  color: var(--accent);
+}
+.reachMain {
+  padding: clamp(32px, 7vh, 86px) 0 calc(32px + var(--composer, 0px));
+}
+.reachSheet {
+  display: grid;
+  grid-template-columns: minmax(0, 1.46fr) minmax(0, 1fr);
+  border: 1px solid var(--border);
+  background: #fff;
+  box-shadow: 0 8px 28px -14px #1a4a3920;
+  border-radius: 24px;
+  overflow: hidden;
+  padding: 12px;
+}
+.reachSheet form {
+  padding: clamp(22px, 3.7vw, 52px) clamp(28px, 4.3vw, 60px) clamp(22px, 3.7vw, 52px) clamp(18px, 3.6vw, 46px);
+  align-self: center;
+  min-width: 0;
+}
+.reachSheet h1 {
+  letter-spacing: -0.04em;
+  font-size: clamp(24px, 2.62vw, 34px);
+  font-weight: 700;
+  line-height: 1.35;
+}
+.reachSheet h1 + p {
+  margin: 10px 0 28px;
+  font-size: 14px;
+  color: #63736f;
+  line-height: 1.65;
+}
+.reachSheet fieldset {
+  display: grid;
+  gap: 18px;
+  border: none;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+.reach .rfield {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  min-width: 0;
+}
+.reach .rbox {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  position: relative;
+  color: #798984;
+  border-radius: 11px;
+  background: #fff;
+  border: 1px solid #d6e0dd;
+  gap: 9px;
+  padding: 0 13px;
+}
+.rbox > * {
+  min-width: 0;
+}
+.reach .rbox:focus-within,
+.reach textarea:focus {
+  border-color: #158d78;
+  box-shadow: 0 0 0 3px #07836912;
+}
+.reach .rbox input,
+.reach .rbox select {
+  flex: 1;
+  width: 100%;
+  height: 46px;
+  font-weight: 400;
+  font-size: 14px;
+  color: #18362f;
+  background: transparent;
+  border: none;
+  appearance: none;
+  padding: 0;
+}
+.reach .rbox input::placeholder,
+.reach textarea::placeholder {
+  color: #85928e;
+}
+.reach .rbox select {
+  padding-right: 20px;
+}
+.rbox select + svg {
+  pointer-events: none;
+  position: absolute;
+  right: 9px;
+}
+.rgrid {
+  display: grid;
+  grid-template-columns: 1fr 1.18fr 0.95fr;
+  gap: 12px;
+  align-items: end;
+}
+.rgrid.two,
+.rgrid.prefs {
+  grid-template-columns: 1fr 1.8fr;
+}
+.reach .openMore,
+.rangeLine button {
+  justify-self: start;
+  color: #417066;
+  font-size: 13px;
+  font-weight: 550;
+  gap: 5px;
+}
+.reach .openMore small,
+.siteList small {
+  font-size: 12px;
+  color: #778780;
+  margin-left: 4px;
+}
+.rangeLine {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+}
+.rangeLine label,
+.rangeLine select {
+  color: #50645e;
+  font-size: 13px;
+}
+.rangeLine select {
+  padding: 3px 0 3px 6px;
+  color: #205148;
+  font-weight: 600;
+}
+.siteList {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.siteList textarea {
+  border: 1px solid var(--border);
+  width: 100%;
+  resize: vertical;
+  border-radius: 10px;
+  padding: 12px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.reachActions {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+.reach .reachActions .solid {
+  min-height: 48px;
+  padding: 0 19px;
+  font-size: 15px;
+  gap: 14px;
+  border-radius: 11px;
+  background: var(--accent);
+}
+.reach .reachActions .solid:hover {
+  background: #075847;
+}
+.reach .altAction {
+  height: 42px;
+  font-size: 14px;
+  font-weight: 550;
+  color: #415d56;
+  flex-shrink: 0;
+}
+.reach .reachTip {
+  font-size: 12px;
+  margin-top: 13px;
+  color: #70817a;
+  line-height: 1.6;
+}
+.rposter,
+.letterPane {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: 16px;
+}
+.rposter {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 23px 25px 25px;
+  min-height: 398px;
+  color: white;
+  background: #173e32;
+}
+.rposter > img,
+.rposter:after {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  object-fit: cover;
+  object-position: center;
+}
+.rposter.case-cover > img {
+  object-position: 86% center;
+}
+.rposter:after {
+  content: '';
+  background: linear-gradient(180deg, #061d244a, transparent 30%, transparent 48%, #011b21ca 100%);
+  z-index: -1;
+}
+.rposterTop,
+.rposterText > div,
+.letterTop,
+.latestBrief {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.rposterTop {
+  font-size: 13px;
+  font-weight: 550;
+}
+.rposterTop button {
+  border-radius: 20px;
+  background: #0c251f73;
+  backdrop-filter: blur(9px);
+  padding: 8px 12px;
+  border: 1px solid #ffffff40;
+  font-size: 12px;
+}
+.rposterText small {
+  font-size: 13px;
+  letter-spacing: 0.4px;
+}
+.rposterText h2 {
+  font-size: clamp(22px, 2.3vw, 30px);
+  color: white;
+  margin: 5px 0 12px;
+}
+.rposterText button {
+  font-size: 14px;
+}
+.stepCase {
+  display: flex;
+  gap: 8px;
+}
+.stepCase button {
+  width: 32px;
+  height: 32px;
+  border: 1px solid #ffffff70;
+  border-radius: 50%;
+}
+.stepCase button:hover,
+.rposterTop button:hover {
+  background: #ffffff36;
+}
+.letterPane {
+  background: linear-gradient(135deg, #e2f3ec, #e8f0e3 68%, #f7efd6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+.letter {
+  padding: 24px 25px;
+  border-radius: 14px;
+  background: white;
+  box-shadow: 0 12px 44px -12px #15463826;
+  width: 100%;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.letterTop {
+  justify-content: flex-start;
+  color: var(--accent);
+  font-weight: 600;
+  border-bottom: 1px solid #ebefed;
+  padding-bottom: 15px;
+  margin-bottom: 17px;
+}
+.letterTop small {
+  margin-left: auto;
+  color: #65746f;
+}
+.mailText {
+  white-space: pre-wrap;
+  font-size: 13px;
+  line-height: 1.42;
+  margin: 10px 0 16px;
+  color: #526660;
+}
+.letter button {
+  font-size: 13px;
+  color: var(--accent);
+  font-weight: 500;
+}
+.latestBrief {
+  margin-top: 16px;
+  padding: 10px 18px;
+  font-size: 13px;
+  justify-content: flex-start;
+}
+.latestBrief span,
+.latestBrief small {
+  color: #60776e;
+}
+.latestBrief b,
+.latestBrief button {
+  flex-shrink: 0;
+}
+.latestBrief small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.latestBrief button {
+  margin-left: auto;
+}
+@media (max-height: 810px) {
+  .reachMain {
+    padding-top: 26px;
+  }
+  .rbar {
+    height: 60px;
+  }
+  .reachSheet form {
+    padding-block: 22px;
+  }
+  .reachSheet h1 + p {
+    margin: 7px 0 19px;
+  }
+  .reachSheet fieldset {
+    gap: 14px;
+  }
+  .letter {
+    padding: 18px;
+  }
+  .letterPane {
+    padding: 16px;
+  }
+}
+@media (max-width: 920px) {
+  .rbar,
+  .reachMain {
+    width: 94%;
+  }
+  .reachSheet form {
+    padding-inline: 18px 26px;
+  }
+  .rbar nav {
+    margin-left: 26px;
+    gap: 18px;
+  }
+  .reachLinks {
+    gap: 14px;
+  }
+  .rposter {
+    padding: 18px;
+  }
+  .rgrid {
+    gap: 7px;
+  }
+  .reach .rbox {
+    padding-inline: 9px;
+    gap: 5px;
+  }
+  .letterPane {
+    padding: 15px;
+  }
+  .letter {
+    padding: 16px;
+  }
+  .rgrid.prefs {
+    grid-template-columns: 1fr 1.45fr;
+  }
+}
+@media (max-width: 760px) {
+  .reachMain {
+    max-width: 550px;
+    padding-top: 20px;
+  }
+  .reachSheet {
+    display: block;
+    border-radius: 18px;
+    padding: 10px;
+  }
+  .reachSheet form {
+    padding: 16px 12px 24px;
+  }
+  .rposter {
+    min-height: 220px;
+    gap: 52px;
+  }
+  .rposter.case-cover > img {
+    object-position: 96% 45%;
+  }
+  .reachLinks span {
+    display: none;
+  }
+  .reachLinks button {
+    width: 32px;
+    height: 32px;
+  }
+  .rbar nav {
+    gap: 18px;
+    align-self: stretch;
+    margin-left: auto;
+    order: initial;
+    width: auto;
+    height: auto;
+  }
+  .rbar .brand {
+    font-size: 17px;
+  }
+  .rbar .brand > svg {
+    width: 26px;
+  }
+  .rbar nav button {
+    font-size: 14px;
+  }
+  .reachLinks {
+    gap: 4px;
+  }
+  .reach .rbox select {
+    font-size: 13px;
+  }
+  .rbar {
+    height: 59px;
+  }
+}
+@media (max-width: 540px) {
+  .rbar {
+    height: auto;
+    flex-wrap: wrap;
+    padding: 10px 6px 0;
+  }
+  .rbar nav {
+    order: 3;
+    width: 100%;
+    height: 44px;
+    justify-content: flex-start;
+    gap: 28px;
+  }
+  .reachLinks span {
+    display: inline;
+  }
+  .reachLinks {
+    gap: 12px;
+  }
+  .reachLinks button {
+    font-size: 12px;
+    width: auto;
+  }
+  .reachLinks svg {
+    width: 14px;
+  }
+  .reachMain {
+    padding-top: 12px;
+  }
+  .reachSheet h1 {
+    font-size: clamp(21px, 5.9vw, 27px);
+  }
+  .reachSheet h1 + p {
+    font-size: 13px;
+    margin: 6px 0 17px;
+  }
+  .reach .rbox input,
+  .reach .rbox select {
+    height: 42px;
+  }
+  .rgrid:not(.two, .prefs) {
+    grid-template-columns: 1.35fr 1fr;
+  }
+  .rgrid:not(.two, .prefs) label:first-child {
+    grid-column: span 2;
+  }
+  .reach .reachActions {
+    gap: 16px;
+    justify-content: space-between;
+  }
+  .reach .reachActions .solid {
+    font-size: 14px;
+    padding-inline: 12px;
+    gap: 6px;
+    flex: 1;
+  }
+  .reachSheet fieldset {
+    gap: 14px;
+  }
+  .rgrid.two,
+  .rgrid.prefs {
+    grid-template-columns: 1fr;
+  }
+  .rposter {
+    min-height: 190px;
+    gap: 30px;
+  }
+  .latestBrief {
+    padding-inline: 5px;
+  }
+  .latestBrief span {
+    display: none;
+  }
+}
+@media (max-width: 380px) {
+  .reachLinks span {
+    display: none;
+  }
+  .reachLinks button {
+    width: 33px;
+  }
+  .reachSheet form {
+    padding-inline: 6px;
+  }
+  .reach .reachActions .solid,
+  .reach .altAction {
+    font-size: 13px;
+  }
+  .rposter {
+    padding: 14px;
+  }
+  .rposterText h2 {
+    font-size: 20px;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1060px) {
+  .rgrid:not(.two, .prefs) {
+    grid-template-columns: 1fr 1.35fr 1fr;
+  }
+  .reach .rgrid .rbox {
+    padding-inline: 9px 4px;
+    gap: 4px;
+  }
+  .reach .rgrid .rbox select {
+    font-size: 13px;
+  }
+}
+@media (min-width: 761px) and (max-width: 849px) {
+  .rgrid:not(.two, .prefs) {
+    grid-template-columns: 1fr 1.5fr 1fr;
+  }
+  .reach .rgrid:not(.two) .rbox > svg:first-child {
+    display: none;
+  }
+}

@@ -1,17 +1,17 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "spotdesk-marketing-464",
-  "version": "4.6.4",
-  "description": "为跨境电商团队安排新品推广、商品素材、热点短片、广告预算与复盘、达人合作、买家沟通、店铺上新和复购。",
+  "name": "spotdesk-marketing-500",
+  "version": "5.0.0",
+  "description": "为跨境商品检索海外营销案例、制作短视频海报，或批量核对企业公开商务邮箱并起草本地化开发信。",
   "extensions": {
     "com.doubao": {
       "displayName": {
-        "zh": "跨境营销 · 灵感成片 4.6.4",
-        "en": "Overseas Marketing for Online Stores"
+        "zh": "跨境营销 · 推广与获客 5.0.0",
+        "en": "Product Campaigns and B2B Outreach"
       },
       "displayDescription": {
-        "zh": "用商品链接制作 TikTok 和 YouTube Shorts 短片。选创意、看成片、排一周运营，也能回到原对话继续修改。首次完整制作自动下载约 290–430 MB。",
-        "en": "Start from a product link, make TikTok and YouTube Shorts drafts, and plan a week of posts. The first full video project downloads about 290–430 MB."
+        "zh": "查海外同类案例，做两条短视频和两张海报。或按市场找企业，核对官网商务邮箱并逐家写开发信。只生成草稿。首次完整制作下载约 290–430 MB。",
+        "en": "Turn relevant examples into product videos and posters, or check business websites and draft individual introductions. Nothing is sent automatically."
       },
       "icon": "./com.doubao/assets/icon.png"
     }

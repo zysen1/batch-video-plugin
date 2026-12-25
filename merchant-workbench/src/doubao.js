@@ -88,7 +88,7 @@ async function historyPage(sdk, kind, cursor, conversationId) {
 
 async function start() {
   const app = new App(
-    { name: 'spotdesk-marketing', version: '4.6.4' },
+    { name: 'spotdesk-marketing', version: '5.0.0' },
     { availableDisplayModes: ['fullscreen'] },
     { autoResize: false },
   )

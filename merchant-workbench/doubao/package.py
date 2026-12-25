@@ -51,11 +51,16 @@ def safe_files(root):
 
 
 def update_shared():
+    instructions = (SKILLS/'spotdesk-acquisition'/'SKILL.md').read_text(encoding='utf8')
+    contacts = instructions[instructions.index('## 找客户并起草开发信'):instructions.index('## 从广告到订单')]
+    put(SKILLS/'spotdesk-product-studio'/'scripts'/'contacts.md',
+        contacts.replace('./scripts/prospects.py', './prospects.py').encode('utf8'))
     for source, skill, dest in [
         ('blender/merchant.py','product-studio','scripts'),
         *((f'blender/{kind}.py','product-studio','scripts') for kind in ('garment','headphones','shape')),
-        *((f'production/{task}.py','product-studio','scripts') for task in ('catalog','signals','channels','link_campaign','reels','runtime','review','revise')),
+        *((f'production/{task}.py','product-studio','scripts') for task in ('catalog','signals','channels','link_campaign','reels','runtime','review','revise','playbooks','creatives','prospects')),
         *((f'production/{item}','product-studio','scripts') for item in ('start.sh','start.ps1','components.json')),
+        *((f'production/{item}','acquisition','scripts') for item in ('prospects.py','catalog.py','runtime.py','components.json','start.sh','start.ps1')),
         ('public/burst.mp3','shot-lab','scripts'),
         ('production/cut.py','shot-lab','scripts'),
         ('production/source.py','shot-lab','scripts'),
@@ -144,10 +149,16 @@ def frontend(folder):
 # Doubao caches same-name skills across workbenches. Version the installed
 # studio identifier while keeping the source folder stable for maintainers.
 STUDIO = 'spotdesk-product-studio'
-STUDIO_INSTALL = STUDIO + '-464'
+STUDIO_INSTALL = STUDIO + '-500'
+
+ACQUISITION = 'spotdesk-acquisition'
+ACQUISITION_INSTALL = ACQUISITION + '-500'
+
+def installed_name(text):
+    return text.replace(STUDIO, STUDIO_INSTALL).replace(ACQUISITION, ACQUISITION_INSTALL)
 
 def studio_names(data):
-    return data.replace(STUDIO.encode(), STUDIO_INSTALL.encode())
+    return installed_name(data.decode('utf8')).encode('utf8')
 
 def prepare(with_web=True, folder=DESK, *, overlay=False):
     update_shared()
@@ -174,9 +185,9 @@ def prepare(with_web=True, folder=DESK, *, overlay=False):
                 require(len(matches)==1 and matches[0].strip() and len(matches[0])<=limit, f'技能字段异常 {name}/{field}')
             for ref in re.findall(r'\]\((\./[^)]+)\)',text):
                 require('..' not in Path(ref).parts and (file.parent/ref).is_file(), f'附录未找到 {name}/{ref}')
-        target = Path(file.relative_to(BENCH).as_posix().replace(STUDIO, STUDIO_INSTALL))
+        target = Path(installed_name(file.relative_to(BENCH).as_posix()))
         package[target] = studio_names(file.read_bytes()) if file.name == 'SKILL.md' else file.read_bytes()
-    skill_names = {n.replace(STUDIO, STUDIO_INSTALL) for n in skill_names}
+    skill_names = {installed_name(n) for n in skill_names}
     require(len(skill_names)==8, '本工作台应提供 8 个技能')
     chat = {}
     chat_meta = json.loads(encode(meta))
@@ -199,13 +210,14 @@ def prepare(with_web=True, folder=DESK, *, overlay=False):
         package[MANIFEST] = studio_names((BENCH/MANIFEST).read_bytes())
         cfg = json.loads(package[MANIFEST])
         recs = cfg['reconfig']['recommendations']['persistent']
-        require(len(recs)==len(skill_names) and {item['action']['target']['name'] for item in recs}==skill_names,
+        require([item['action']['target']['name'] for item in recs]==[STUDIO_INSTALL, ACQUISITION_INSTALL] and
+                all(item['action']['target']['name'] in skill_names for item in recs),
                 '推荐入口与技能目录不一致')
         require(len({item['id'] for item in recs})==len(recs), '重复的推荐入口')
         require(cfg['schemaVersion']=='1.0','工作台协议版本不符')
         if overlay:
             # This variant has no local web dependency and a distinct identity.
-            cfg['reconfig']['home']={'mode':'overlay','welcome':{'title':'贴一个商品链接，做两条海外短片'}}
+            cfg['reconfig']['home']={'mode':'overlay','welcome':{'title':'贴商品链接，做营销素材或找海外客户'}}
             meta['name']+='-overlay'
             label=meta['extensions']['com.doubao']['displayName']
             label['zh']+=' · 兼容版'

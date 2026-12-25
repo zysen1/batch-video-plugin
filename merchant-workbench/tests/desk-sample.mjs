@@ -37,6 +37,7 @@ try {
   await page.goto('https://host.test/')
   const frame = page.frameLocator('iframe')
   const button = (name) => frame.getByRole('button', { name })
+  await button('更多工具').click()
   await button(/看样片/).click()
   const slider = frame.getByRole('slider', { name: '样片进度' })
   await slider.waitFor()

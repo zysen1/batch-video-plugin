@@ -11,10 +11,10 @@ for (const key of ['cover', 'drift', 'dive', 'camp', 'splash', 'rocket', 'angle'
   const img = sharp(product ? 'data/thumbnails/' + key + '.png' : 'public/art/' + key + '.jpg')
   const compressed = await img
     .resize({
-      width: key === 'cover' ? 1240 : product ? 290 : 460,
+      width: key === 'cover' ? 1160 : product ? 258 : 378,
       withoutEnlargement: true,
     })
-    .webp({ quality: key === 'cover' ? 76 : 70 })
+    .webp({ quality: key === 'cover' ? 73 : 62 })
     .toBuffer()
   art[key] = 'data:image/webp;base64,' + compressed.toString('base64')
 }
@@ -40,13 +40,13 @@ const { outputFiles } = await build({
 })
 const js = outputFiles[0].text
 const sheets = await Promise.all(
-  ['desk', 'reviseForm'].map((name) => readFile('src/' + name + '.css', 'utf8')),
+  ['desk', 'reviseForm', 'reach'].map((name) => readFile('src/' + name + '.css', 'utf8')),
 )
 const css = (await transform(sheets.join('\n'), { loader: 'css', minify: true })).code
 const header =
-  '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>跨境营销 · 创作台</title><style>' +
+  '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>跨境营销 · 商品推广与获客</title><style>' +
   css +
-  '</style></head><body><div id="desk"><main class="boot"><strong>跨境营销</strong><p>在豆包输入框发送一条商品链接，即可制作 TikTok 和 YouTube Shorts 短片。</p></main></div>'
+  '</style></head><body><div id="desk"><main class="boot"><strong>跨境营销</strong><p>用商品链接做营销素材，或查找海外企业客户。</p></main></div>'
 const tail = '</body></html>'
 // Bundle the script directly so first paint and initialization need no
 // separately signed CDN asset. The preview and imported homepage are identical.

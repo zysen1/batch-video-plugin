@@ -64,7 +64,7 @@ class HomepageTests(unittest.TestCase):
         self.assertEqual(config['home']['mode'],'overlay')
         self.assertIn('商品链接',config['home']['welcome']['title'])
         self.assertFalse(any(p.is_relative_to(package.WEB) for p in overlay))
-        self.assertEqual(len(config['recommendations']['persistent']),8)
+        self.assertEqual(len(config['recommendations']['persistent']),2)
         self.assertIn(Path('skills')/package.STUDIO_INSTALL/'scripts/revise.py',overlay)
 
 
@@ -103,8 +103,8 @@ class NativePackageTests(unittest.TestCase):
         self.assertLess(len(self.archive.read('com.doubao/workbench/manifest.json')),65536)
 
     def test_every_recommendation_selects_an_installed_skill(self):
-        self.assertEqual(len(self.actions),8)
-        self.assertEqual([a['text'] for a in self.actions[:2]],['链接出片','今日运营'])
+        self.assertEqual(len(self.actions),2)
+        self.assertEqual([a['text'] for a in self.actions[:2]],['热门营销','客户开发'])
         for action in self.actions:
             name=action['action']['target']['name']
             head=self.archive.read('skills/'+name+'/SKILL.md').decode().split('---',2)[1]
@@ -121,13 +121,20 @@ class NativePackageTests(unittest.TestCase):
         self.assertEqual(self.version,json.loads((self.root/'package.json').read_text())['version'])
         folder='skills/'+skill+'/scripts/'
         for f in ('runtime.py','catalog.py','reels.py','link_campaign.py','channels.py','review.py',
-                  'revise.py','signals.py','start.sh','start.ps1','components.json','shape.py'):
+                  'revise.py','signals.py','creatives.py','playbooks.py','prospects.py','start.sh','start.ps1','components.json','shape.py'):
             kind='blender' if f=='shape.py' else 'production'
             self.assertEqual((self.root/kind/f).read_bytes(),self.archive.read(folder+f),f)
         for name in self.archive.namelist():
             if name.endswith(('SKILL.md','manifest.json')):
                 names=set(re.findall(r'spotdesk-product-studio(?:-\d+)?',self.archive.read(name).decode()))
                 self.assertFalse(names-{skill},name)
+        self.assertEqual(sum(n.endswith('/SKILL.md') for n in self.archive.namelist()),8)
+        other='spotdesk-acquisition-'+self.version.replace('.','')
+        self.assertEqual(self.actions[1]['action']['target']['name'],other)
+        self.assertIn(other,self.config['additionalContext'])
+        for f in ('catalog.py','runtime.py','start.sh','start.ps1','components.json','prospects.py'):
+            self.assertEqual((self.root/'production'/f).read_bytes(),self.archive.read('skills/'+other+'/scripts/'+f),f)
+        self.assertIn('--prospects',self.archive.read(folder+'contacts.md').decode())
         self.assertIsNone(self.archive.testzip())
 
     def test_approved_recovery_copy_matches_every_production_file(self):

@@ -92,6 +92,7 @@ try {
 
   const frame = page.frameLocator('iframe')
   const button = (name) => frame.getByRole('button', { name, exact: true })
+  await button('更多工具').click()
   await frame.getByLabel('商品链接', { exact: true }).fill('https://shop.example.org/products/travel')
   await button('开始制作').click()
   await button('发给豆包').click()
@@ -164,6 +165,7 @@ try {
     await page.evaluate((url) => {
       document.querySelector('iframe').src = url
     }, app + 'index.html')
+    await button('更多工具').click()
     await frame.getByLabel('商品链接', { exact: true }).waitFor()
   }
   const send = async (product, id) => {

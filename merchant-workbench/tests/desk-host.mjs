@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import { chromium } from '@playwright/test'
 import { buildTask, flows } from '../src/deskFlows.js'
+import { reachBrief } from '../src/reach.js'
 
 const dir = dirname(fileURLToPath(import.meta.url))
 const desk = resolve(dir, '../desk-build')
@@ -122,7 +123,7 @@ await page.route('**/*', async (route) => {
 const events = (kind) =>
   page.evaluate((k) => window.events.filter(([name]) => name === k).map(([, data]) => data), kind)
 const button = (scope, name) => scope.getByRole('button', { name, exact: true })
-async function start(outcome) {
+async function start(outcome, { tools = true } = {}) {
   // Independent cold starts: do not bypass the page's live two-second send limit.
   await page.goto(parent + '/' + (['submitted', 'explore'].includes(outcome) ? '' : '?no-lists'), {
     waitUntil: 'domcontentloaded',
@@ -137,6 +138,8 @@ async function start(outcome) {
   const frame = page.frames().find((f) => f.url() === app + '/index.html')
   assert.ok(frame)
   assert.equal(await frame.evaluate(() => window.origin), 'null', 'sandbox must have opaque origin')
+  await button(frame, '热门营销').waitFor()
+  if (tools) await button(frame, '更多工具').click()
   await frame.getByLabel('商品链接', { exact: true }).waitFor()
   assert.deepEqual(await events('message'), [])
   assert.deepEqual(await events('open'), [])
@@ -361,7 +364,166 @@ async function sendPhoto(frame) {
   assert.match(text.text, /优先预览 YouTube Shorts/)
   assert.equal(image.type, 'image')
 }
+
+// Exercise the native MCP transport from the new landing page. Previewing a
+// brief or selecting an example must not open a site or submit a request.
+async function reachPage(status = 'submitted') {
+  const frame = await start(status, { tools: false })
+  assert.equal(await button(frame, '热门营销').getAttribute('aria-current'), 'page')
+  assert.equal(await button(frame, '开始制作').count(), 0)
+  return frame
+}
+async function checkReachWidths(frame) {
+  for (const width of [920, 620, 390, 320, 1220]) {
+    await page.setViewportSize({ width, height: 810 })
+    const overflow = await frame.evaluate(() => {
+      const html = document.documentElement
+      const fieldset = document.querySelector('form fieldset')
+      return Math.max(html.scrollWidth - innerWidth, fieldset.scrollWidth - fieldset.clientWidth)
+    })
+    assert.ok(overflow <= 1, '首页表单横向溢出 ' + width + 'px')
+  }
+}
+async function assertReachSubmission(frame, request, title) {
+  await frame.locator('.latestBrief').waitFor()
+  assert.equal(await frame.locator('.latestBrief b').innerText(), title)
+  assert.equal(await frame.locator('.latestBrief small').textContent(), request.product)
+  const messages = await events('message')
+  assert.equal(messages.length, 1)
+  assert.equal(messages[0].role, 'user')
+  assert.deepEqual(messages[0].content, [{ type: 'text', text: reachBrief(request) }])
+  assert.deepEqual(await events('open'), [])
+  await button(frame.locator('header'), '我的项目').click()
+  const row = frame.locator('.session .recentRow')
+  await row.waitFor()
+  assert.equal(await row.count(), 1)
+  assert.ok((await row.innerText()).includes(request.product))
+  assert.ok((await row.innerText()).includes(title))
+}
+async function campaign() {
+  const frame = await reachPage()
+  const submit = frame.locator('form button[type=submit]')
+  const product = frame.getByLabel('商品链接', { exact: true })
+  await submit.click()
+  await frame.getByRole('alert').waitFor()
+  await product.fill('https://shop.example.org/private?token=test')
+  await submit.click()
+  await frame.getByRole('alert').waitFor()
+  await product.fill(testProduct)
+  await frame.getByLabel('目标市场').selectOption('DE')
+  await frame.getByLabel('参考平台').selectOption('YouTube Shorts')
+  await frame.getByLabel('时间范围').selectOption('7')
+  await button(frame, '下一个案例').click()
+  await button(frame, '看案例拆解').click()
+  const dialog = frame.getByRole('dialog')
+  await button(dialog, '采用这个手法').click()
+  assert.equal(await frame.getByLabel('营销手法').inputValue(), 'demo')
+  const pitch = '可拆肩带'
+  await frame.getByLabel('商品卖点').fill(pitch)
+  await checkReachWidths(frame)
+  assert.deepEqual(await events('message'), [])
+  await submit.click()
+  await assertReachSubmission(
+    frame,
+    {
+      kind: 'campaign',
+      product: testProduct,
+      market: 'DE',
+      platform: 'YouTube Shorts',
+      days: 7,
+      method: 'demo',
+      pitch,
+    },
+    '热门营销 · 图和视频',
+  )
+}
+async function research() {
+  const frame = await reachPage()
+  const product = '户外折叠水壶'
+  await frame.getByLabel('商品链接', { exact: true }).fill(product)
+  await frame.getByLabel('目标市场').selectOption('JP')
+  await frame.getByLabel('参考平台').selectOption('TikTok')
+  await frame.getByLabel('时间范围').selectOption('90')
+  await button(frame, '只查案例').click()
+  await assertReachSubmission(
+    frame,
+    { kind: 'research', product, market: 'JP', platform: 'TikTok', days: 90 },
+    '海外案例调研',
+  )
+  const text = (await events('message'))[0].content[0].text
+  assert.match(text, /--playbooks/)
+  assert.doesNotMatch(text, /--campaign|--url|--prospects/)
+}
+async function leads() {
+  const frame = await reachPage()
+  const fields = {
+    kind: 'leads',
+    product: '户外折叠水壶',
+    market: 'GB',
+    audience: '英国徒步装备批发商',
+    brand: 'Aster',
+    pitch: '有可拆提环',
+    sites: 'www.north.example.org\nhttps://north.example.org/contact\ntrail.example.org',
+  }
+  await button(frame, '客户开发').click()
+  await frame.getByLabel('商品名称或链接').fill(fields.product)
+  await frame.getByLabel('目标市场').selectOption(fields.market)
+  await frame.getByLabel('目标客户').fill(fields.audience)
+  await frame.getByLabel('企业数量').selectOption('25')
+  await frame.getByRole('button', { name: /品牌与卖点/ }).click()
+  await frame.getByLabel('品牌', { exact: true }).fill(fields.brand)
+  await frame.getByLabel('商品卖点').fill(fields.pitch)
+  await button(frame, '已有客户官网').click()
+  const submit = button(frame, '找客户并写开发信')
+  const list = frame.getByLabel('客户官网名单')
+  await submit.click()
+  await frame.getByRole('alert').waitFor()
+  await list.fill('http://localhost')
+  await submit.click()
+  await frame.getByRole('alert').waitFor()
+  await list.fill(fields.sites)
+  await frame.getByText('已识别 2 家企业').waitFor()
+  await checkReachWidths(frame)
+  const preview = async (expected) => {
+    await button(frame, '预览任务').click()
+    const dialog = frame.getByRole('dialog')
+    assert.equal(await dialog.getByLabel('任务正文').inputValue(), reachBrief(expected))
+    await button(dialog, '返回').click()
+    assert.deepEqual(await events('message'), [])
+  }
+  await preview(fields)
+  // Closing the list selects an independent market search. Hidden URLs must not leak.
+  await button(frame, '已有客户官网').click()
+  await preview({ ...fields, sites: '', amount: 25 })
+  await button(frame, '已有客户官网').click()
+  await submit.click()
+  await assertReachSubmission(frame, fields, '开发客户')
+  await button(frame, '返回营销首页').click()
+  await frame.getByLabel('商品名称或链接').fill('露营灯')
+  assert.equal(await list.inputValue(), '')
+  assert.equal(await frame.getByLabel('目标客户').inputValue(), '')
+  await frame.getByRole('button', { name: /品牌与卖点/ }).click()
+  assert.equal(await frame.getByLabel('品牌', { exact: true }).inputValue(), '')
+  assert.equal(await frame.getByLabel('商品卖点').inputValue(), '')
+  assert.equal((await events('message')).length, 1)
+}
+async function unsubmittedReach(status) {
+  const frame = await reachPage(status)
+  await frame.getByLabel('商品链接', { exact: true }).fill(testProduct)
+  await button(frame, '只查案例').click()
+  const alert = frame.getByRole('alert')
+  await alert.waitFor()
+  assert.match(await alert.innerText(), status === 'drafted' ? /草稿/ : /取消或拒绝/)
+  assert.equal((await events('message')).length, 1)
+  assert.equal(await frame.locator('.latestBrief').count(), 0)
+  await button(frame, '我的项目').click()
+  assert.equal(await frame.locator('.session .recentRow').count(), 0)
+}
 try {
+  await campaign()
+  await research()
+  await leads()
+  for (const status of ['drafted', 'cancelled']) await unsubmittedReach(status)
   await explore(await start('explore'))
   await switchProduct(await start('submitted'))
   await sendPhoto(await start('submitted'))
@@ -383,7 +545,7 @@ try {
   }
   assert.deepEqual(errors, [])
   console.log(
-    'PASS desk host / sandbox / responsive / tools / storyboard / movie / calendar / projects / confirmed task / cancellation / draft',
+    'PASS desk host / sandbox / campaign / research only / leads / previews / responsive / tools / storyboard / movie / calendar / projects / confirmed task / cancellation / draft',
   )
 } catch (e) {
   if (errors.length) console.error(errors.slice(0, 5))

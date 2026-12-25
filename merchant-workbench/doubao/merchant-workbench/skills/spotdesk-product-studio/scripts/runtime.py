@@ -216,6 +216,17 @@ def main():
         os.environ.pop(name,None)
     sys.path.insert(0,str(HERE))
     if hasattr(sys.stdout,'reconfigure'):sys.stdout.reconfigure(encoding='utf-8',errors='replace')
+    # The two research commands only need the standard library. Never prepare
+    # the video encoder or Blender for a contacts list or a case study.
+    if sys.argv[1:2]==['--playbooks']:
+        import playbooks
+        print(json.dumps(playbooks.main(sys.argv[2:]),ensure_ascii=False))
+        return 0
+    if sys.argv[1:2]==['--prospects']:
+        import prospects
+        if ready('base'):
+            os.environ['SSL_CERT_FILE']=str(layer('base')/'certifi'/'cacert.pem')
+        return prospects.main(sys.argv[2:])
     if sys.argv[1:2]==['--render']:
         use('base');use('model')
         kind=sys.argv[2]

@@ -36,6 +36,7 @@ import {
   Images,
   Image as Picture,
 } from 'lucide-react'
+import Reach from './Reach.jsx'
 import ReviseForm from './ReviseForm.jsx'
 import { connectHost } from './doubao.js'
 import { flows, buildTask } from './deskFlows.js'
@@ -486,7 +487,9 @@ function mergeHistory(page, previous) {
 }
 function App() {
   const saved = useMemo(getSaved, [])
-  const [page, show] = useState('home'),
+  const [tab,setTab] = useState('campaign')
+  const [brief,changeBrief] = useState({method:'auto',platform:'跨平台',days:30,amount:10,audience:'',sites:'',brand:'',pitch:''})
+  const [page, show] = useState('reach'),
     [popup, modal] = useState(''),
     [story, setStory] = useState(''),
     [filter, pick] = useState('全部')
@@ -646,8 +649,9 @@ function App() {
     manual('')
     preview('')
   }
-  function updateProduct(value) {
+  function updateProduct(value, enteringBlank = false) {
     if (value.trim() !== product.trim()) {
+      if(product.trim() && !enteringBlank) changeBrief(prev=>({...prev,pitch:'',brand:'',sites:'',audience:''}))
       photoRequest.current++
       // A first link can accompany a picture deliberately added in this form.
       // Hidden drafts and pictures from a different product must never follow it.
@@ -763,6 +767,17 @@ function App() {
       preview('')
       return ''
     }
+  }
+  async function direct(text, kind) {
+    if(lock.current||!api)return
+    lock.current=true
+    setWaiting(true)
+    try {
+      const reply=await api.send(text)
+      const item={kind,title:product.trim(),market,at:Date.now(),open:reply.open}
+      record(old=>[item,...old].slice(0,8))
+      say('任务已交给豆包，进度和文件请在对话中查看。')
+    } finally {lock.current=false;setWaiting(false)}
   }
   async function submit() {
     if (lock.current) return
@@ -937,11 +952,14 @@ function App() {
   )
   return (
     <>
+      {page==='reach'?<Reach brand={<Brand/>} tab={tab} setTab={setTab} go={go} market={market} setMarket={changeMarket} product={product} setProduct={updateProduct} submit={direct} ready={ready} waiting={waiting} sampleOpen={()=>modal('sample')} hosted={hosted} api={api} Dialog={Dialog} say={say} draft={brief} change={changeBrief}>
+        {log[0]&&<div className="latestBrief"><span>最近提交</span><b>{log[0].kind}</b><small>{log[0].title}</small><button className="more" onClick={()=>log[0].open?enter(log[0]):go('files')}>{log[0].open?'打开原会话':'我的项目'}<ArrowUpRight size={14}/></button></div>}
+      </Reach>:<>
       <header>
         <div className="wrap bar">
-          <button className="brand" onClick={() => go('home')}>
-            <Brand />
-            跨境营销
+          <button className="brand" onClick={() => go('reach')} aria-label="返回营销首页">
+            <ChevronLeft size={18}/>
+            营销首页
           </button>
           <nav>
             {routes.map(([key, label]) => (
@@ -1319,6 +1337,7 @@ function App() {
           </>
         )}
       </main>
+      </>}
       {popup && (
         <Dialog
           key={popup}

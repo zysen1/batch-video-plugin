@@ -11,9 +11,9 @@ import time
 from pathlib import Path
 
 if __package__:
-    from . import catalog, channels, signals, reels, review
+    from . import catalog, channels, signals, reels, review, creatives
 else:
-    import catalog, channels, signals, reels, review
+    import catalog, channels, signals, reels, review, creatives
 
 HERE = Path(__file__).resolve().parent
 
@@ -104,8 +104,10 @@ def model(p, folder, ff, ensure):
                 return ''
     return '商品轮廓不清晰或模型验证未通过，已改用实拍剪辑。可换用完整的单品白底图。'
 
-def run(url, market, folder, tools, *, images=None, name='', color='', style=None):
+def run(url, market, folder, tools, *, images=None, name='', color='', style=None, campaign=None):
     catalog.check_url(url)
+    brief=creatives.load(campaign) if campaign is not None else None
+    options={'campaign':brief} if brief else {}
     if folder.exists() and (not folder.is_dir() or any(folder.iterdir())) or folder.is_symlink():
         raise ValueError('这个目录已有文件，请指定新的项目子目录。')
     folder.mkdir(parents=True,exist_ok=True)
@@ -135,15 +137,20 @@ def run(url, market, folder, tools, *, images=None, name='', color='', style=Non
     for key in ('youtube','tiktok'):
         try:
             clips[key]=reels.compose(ff,folder,p,key=='youtube',not warning,trends,
-                                     style=opener['style'] if opener else None)
+                                     style=opener['style'] if opener else None,**options)
         except (OSError,RuntimeError,subprocess.SubprocessError) as err:
             issues.append(key+' 未完成 '+str(err)[-480:])
     print('5/5 审片页、发布草稿和复盘表',flush=True)
-    channels.write(folder,p,trends,market,clips)
+    channels.write(folder,p,trends,market,clips,**options)
     info=dict(product=p['name'],color=p['color'],market=market,images=len(p['images']),
               topicCount=len(trends['items']),model=not warning,modelType=p.get('modelType'),
               clips=clips,notes=issues,tools=tool_report,
               disclosure='外观示意按参考图估算，无实物测量。'+p['usage'])
+    if brief:
+        try:
+            info.update(creatives.write(ff,folder,p,brief))
+        except (OSError,RuntimeError,ValueError,subprocess.SubprocessError) as err:
+            issues.append('海报未完成 '+str(err)[-400:])
     if opener:
         info.update(style=opener['style'],requestedStyle=style,opener=opener)
         info['disclosure']+=' 开场「'+opener['title']+'」'+(
@@ -153,7 +160,7 @@ def run(url, market, folder, tools, *, images=None, name='', color='', style=Non
     review.write(folder,p,trends,info)
     print(folder,flush=True)
     print(json.dumps(info,ensure_ascii=False),flush=True)
-    return len(clips)==2
+    return len(clips)==2 and (brief is None or bool(info.get('posters')))
 
 def main(tools=None):
     if tools is None:
@@ -178,6 +185,7 @@ def main(tools=None):
     ap.add_argument('--color',default='')
     ap.add_argument('--photos-only',action='store_true')
     ap.add_argument('--style',choices=tuple(reels.STYLES),help='选择短片开场创意')
+    ap.add_argument('--campaign',type=Path,help='本地营销 JSON，按案例方法重做两条短片和两张海报')
     args=ap.parse_args()
     try:
         if args.revise is not None:
@@ -188,12 +196,12 @@ def main(tools=None):
             else:
                 import revise
             revise.run(args.revise,args.out,args.channel,tools,hook=args.hook,cta=args.cta,
-                       start_date=args.start_date)
+                       start_date=args.start_date,campaign=args.campaign)
             return 0
         if any(x is not None for x in (args.channel,args.hook,args.cta,args.start_date)):
             ap.error('修改字幕或排期时请用 --revise 指定旧项目。')
         return 0 if run(args.url,args.market or 'US',args.out.expanduser(),tools,images=args.image,
-                        name=args.name,color=args.color,style=args.style) else 2
+                        name=args.name,color=args.color,style=args.style,campaign=args.campaign) else 2
     except Exception as exc:
         print('未完成本轮制作。'+str(exc)[:450],file=sys.stderr)
         return 1
