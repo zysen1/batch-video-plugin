@@ -75,6 +75,52 @@ class SignalsTest(TestCase):
             self.assertFalse(signals.collect('backpack','xx&unsafe')['items'])
             read.assert_not_called()
 
+    def test_gallery_noun_only_leaves_device_as_a_fixed_generic_query(self):
+        data={'category':'other','name':'Confidential edition 123',
+              'url':'https://store.example.org/SECRET',
+              'images':[{'alt':'Front view of a folding stroller, serial ABCD'},
+                        {'alt':'Side of a stroller by alice@example.org'},
+                        {'alt':'Fitted with an infant car seat'}]}
+        hint=signals.product_hint(data)
+        self.assertEqual(hint,'stroller')
+        with mock.patch.object(signals,'_read',return_value=rss([])) as read:
+            out=signals.collect('other','US',hint)
+        self.assertEqual(out['items'],[])
+        self.assertEqual((out['feedsRead'],out['feedsChecked']),(3,3))
+        requests=' '.join(unquote_plus(c.args[0]) for c in read.call_args_list)
+        self.assertIn('"stroller"',requests)
+        self.assertNotRegex(requests,r'ABCD|123|Confidential|SECRET|store\.example|alice|serial|folding stroller')
+        data['images']=[data['images'][0]]*2
+        self.assertEqual(signals.product_hint(data),'')
+        data['images']=[{'alt':x} for x in ('Side of a stroller','Rear of a pram',
+                                             'A tripod near a table','A second tripod')]
+        self.assertEqual(signals.product_hint(data),'')
+
+    def test_aliases_and_local_queries_are_category_specific(self):
+        for text,term in [('Compact pushchair','stroller'),('Pet stroller','pet stroller'),
+                          ('Conical burr grinder','coffee grinder'),('Manual coffee mill','coffee grinder'),
+                          ('Kaffeemühle','coffee grinder'),('電動コーヒーミル','coffee grinder'),
+                          ('Compact electric kettle','electric kettle'),('Folding e-bike','electric bike')]:
+            self.assertEqual(signals._topic(text),term,text)
+        for market,term,label in [('DE','stroller','Kinderwagen'),('JP','coffee grinder','コーヒーミル')]:
+            urls=list(signals._sources('other',market,term))
+            self.assertIn(label,unquote_plus(urls[0][1]))
+            self.assertTrue(signals._idea('other',label+' Test',term,market))
+        self.assertTrue(signals._idea('other','Burr grinders for a small apartment','coffee grinder'))
+        self.assertTrue(signals._idea('other','Tips for grinding coffee at home','coffee grinder'))
+        self.assertFalse(signals._idea('other','Grinders for woodworking','coffee grinder'))
+
+    def test_stroller_requires_a_use_case_not_just_a_passing_mention(self):
+        idea=lambda title: signals._idea('other',title,'stroller','US')
+        for title in ('Strollers and luggage at the airport','Review of a compact pushchair',
+                      'Everyday prams to try','Traveling with a baby and the family'):
+            self.assertTrue(idea(title),title)
+        for title in ('The Stroller, community events this week','Celebrity walks out with a baby stroller',
+                      'Compact stroller recall','Travel stroller hit by truck','Pet strollers for travel',
+                      'Stolen jogging stroller','Toy doll pram review','Strollers on sale for travel',
+                      'Unattended stroller reported at the airport','New airport rules on strollers and travel'):
+            self.assertFalse(idea(title),title)
+
     def test_duplicate_headlines_and_non_english_region(self):
         now=dt.datetime.now(dt.timezone.utc)-dt.timedelta(minutes=30)
         doc=rss([('Rucksack für die Arbeit',now,'https://example.org/work','Lokales')]*2)

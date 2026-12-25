@@ -120,5 +120,6 @@ await writeFile(
     '</script>' +
     end,
 )
+await import('./desk.mjs')
 execFileSync('python3', ['doubao/package.py'], { stdio: 'inherit' })
 await copyFile('doubao/merchant-workbench.zip', '交付/跨境电商海外营销工作台.zip')

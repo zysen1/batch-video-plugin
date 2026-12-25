@@ -70,6 +70,18 @@ class ChannelsTest(unittest.TestCase):
         self.assertNotIn('Layering ideas',rows[1]['简介'])
         self.assertNotIn('Layering ideas',rows[2]['简介'])
 
+    def test_a_dog_walking_alongside_is_not_the_stroller_passenger(self):
+        images=[dict(role='product',alt='A blue jogging stroller with three wheels'),
+                dict(role='scene',alt='A person walking with a dog alongside'),
+                dict(role='product',alt='Side view of the folded stroller')]
+        _,rows=self.output(product=dict(name='Urban Series',category='other',images=images))
+        self.assertIn('stroller',rows[1]['标题或封面短句'].lower())
+        self.assertIn('folded',rows[2]['简介'])
+        self.assertNotIn('dog',rows[1]['简介'])
+        images[0]['alt']='A dog stroller with three wheels'
+        _,rows=self.output(product=dict(name='Travel Series',category='other',images=images))
+        self.assertIn('dog',rows[1]['简介'])
+
     def test_unrecognized_product_and_missing_video(self):
         notes,rows=self.output(product=dict(name='Orb, "02"',category='other'),market='DE',films=None)
         self.assertEqual(notes.count('还没有成片'),2)

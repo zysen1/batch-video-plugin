@@ -12,14 +12,38 @@ function report(changes = {}) {
   for (const change of listeners) change(context)
 }
 
+// Only use links the host generated for the source conversation. An artifact's
+// URL can be signed, expired, or external. Never fetch it or embed a thumbnail.
+function conversationOpener(sdk, conversation) {
+  const link = conversation?.openLink
+  if (!link || !sdk.deepLink.supports(link)) return null
+  return async () => {
+    const result = await sdk.deepLink.open(link, { timeout: 12000 })
+    if (result?.isError || result?.ok === false) throw Error('无法打开会话')
+  }
+}
+
+function artifactType(item) {
+  const mime = item.file?.contentType || ''
+  const name = item.name || ''
+  if (item.type === 'video' || /^video\//i.test(mime) || /\.(mp4|m4v|webm|mov)$/i.test(name)) return 'video'
+  if (item.type === 'image' || /^image\//i.test(mime) || /\.(png|jpe?g|gif|webp|avif)$/i.test(name)) return 'image'
+  if (item.type === 'document' || /\.(md|html?|pdf|csv|docx?|xlsx?|pptx?)$/i.test(name)) return 'document'
+  return item.type === 'link' ? 'link' : 'file'
+}
+
+const newestFirst = (a, b) => (b.at || 0) - (a.at || 0)
+
 async function start() {
   const app = new App(
-    { name: 'spotdesk-marketing', version: '4.5.3' },
+    { name: 'spotdesk-marketing', version: '4.6.1' },
     { availableDisplayModes: ['fullscreen'] },
     { autoResize: false },
   )
   const sdk = new DoubaoExtensions(app)
   app.onhostcontextchanged = report
+  // The SDK defaults to PostMessageTransport(window.parent, window.parent).
+  // This checks event.source even in the host's opaque-origin sandbox.
   await app.connect(undefined, { timeout: 15000 })
   const caps = app.getHostCapabilities() || {}
   report(app.getHostContext())
@@ -37,19 +61,47 @@ async function start() {
       const bench = sdk.workbench
       if (!bench?.listConversations) return null
       const result = await bench.listConversations({ limit: 12 }, { timeout: 9000 })
-      return result.items
-        .filter((item) => item.openLink && sdk.deepLink.supports(item.openLink))
-        .map((item) => ({
+      const items = []
+      for (const item of result.items) {
+        const open = conversationOpener(sdk, item)
+        if (!open) continue
+        items.push({
           id: item.conversationId,
           title: item.title?.trim() || '未命名营销任务',
           at: item.updatedAt || item.createdAt,
           busy: item.status === 'in_progress',
-          async open() {
-            const r = await sdk.deepLink.open(item.openLink, { timeout: 12000 })
-            if (r?.isError || r?.ok === false) throw Error('无法打开会话')
-          },
-        }))
-        .sort((a, b) => (b.at || 0) - (a.at || 0))
+          open,
+        })
+      }
+      return items.sort(newestFirst)
+    },
+    async artifacts(conversationId) {
+      const bench = sdk.workbench
+      if (!bench?.listArtifacts) return null
+      const params = { limit: 24 }
+      if (conversationId != null) {
+        if (typeof conversationId !== 'string' || !conversationId.trim()) return []
+        params.session_id = conversationId
+      }
+      const result = await bench.listArtifacts(params, { timeout: 9000 })
+      const items = []
+      for (const item of result.items) {
+        const source = item.sourceConversation
+        if (!source || (item.state && item.state !== 'active')) continue
+        if (params.session_id && source.conversationId !== params.session_id) continue
+        // The SDK reserves artifactSchema for future direct artifact navigation.
+        const open = conversationOpener(sdk, source)
+        if (!open) continue
+        items.push({
+          id: item.artifactId,
+          title: item.name?.trim() || '未命名素材',
+          at: item.updatedAt || item.createdAt,
+          type: artifactType(item),
+          conversationId: source.conversationId,
+          open,
+        })
+      }
+      return items.sort(newestFirst)
     },
     async watch(visit) {
       if (sdk.pageVisibility?.isSupported()) return sdk.pageVisibility.onPageVisit(visit)
@@ -141,6 +193,11 @@ export async function connectHost(onChange) {
     listeners.add(onChange)
     if (Object.keys(context).length) onChange(context)
   }
-  connecting ??= start()
+  // A failed handshake closes its transport. Permit an explicit retry without
+  // ever replaying a message or in-flight action.
+  connecting ??= start().catch((error) => {
+    connecting = undefined
+    throw error
+  })
   return connecting
 }

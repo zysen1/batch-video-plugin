@@ -1,17 +1,17 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "spotdesk-marketing-453",
-  "version": "4.5.3",
+  "name": "spotdesk-marketing-461",
+  "version": "4.6.1",
   "description": "为跨境电商团队安排新品推广、商品素材、热点短片、广告预算与复盘、达人合作、买家沟通、店铺上新和复购。",
   "extensions": {
     "com.doubao": {
       "displayName": {
-        "zh": "跨境营销 · 灵感成片 4.5.3",
+        "zh": "跨境营销 · 灵感成片 4.6.1",
         "en": "Overseas Marketing for Online Stores"
       },
       "displayDescription": {
-        "zh": "发一条商品链接，直接预览 YouTube 和 TikTok 两版短片。在同一个对话里改字幕、排一周运营。首次出片自动下载约 290–430 MB。",
-        "en": "Turn a product into a seven-day launch plan, editable ads, outreach, video scripts, store drafts and a budget per order."
+        "zh": "用商品链接制作 TikTok 和 YouTube Shorts 短片。选创意、看成片、排一周运营，也能回到原对话继续修改。首次完整制作自动下载约 290–430 MB。",
+        "en": "Start from a product link, make TikTok and YouTube Shorts drafts, and plan a week of posts. The first full video project downloads about 290–430 MB."
       },
       "icon": "./com.doubao/assets/icon.png"
     }

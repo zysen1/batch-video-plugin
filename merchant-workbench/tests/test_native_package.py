@@ -2,8 +2,70 @@
 from pathlib import Path
 import json
 import re
+import tempfile
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
+
+from doubao import package
+
+
+class HomepageTests(unittest.TestCase):
+    def setUp(self):
+        temp=tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.out=Path(temp.name)
+        self.html=self.out/'index.html'
+        self.js=self.out/'desk.js'
+        self.html.write_text('<script src="./desk.js"></script>',encoding='utf-8')
+        self.js.write_text('const protocol="ui/initialize";',encoding='utf-8')
+
+    def test_one_script_and_optional_stylesheet(self):
+        self.assertEqual(len(package.frontend(self.out)),2)
+        self.html.write_text('<link rel="stylesheet" href="./base.css"><script defer src="desk.js"></script>')
+        css=self.out/'base.css'
+        css.write_text('body { background-image: url("data:image/png;base64,AA==") }')
+        self.assertEqual(len(package.frontend(self.out)),3)
+        for rule in ('body { background: url("./missing.png") }','@import "missing.css";'):
+            css.write_text(rule)
+            with self.assertRaises(ValueError):
+                package.frontend(self.out)
+
+    def test_missing_mcp_and_invalid_paths_rejected(self):
+        for src in ('https://example.org/x.js','../desk.js','/desk.js','./missing.js','desk.js?stale=1'):
+            self.html.write_text(f'<script src="{src}"></script>')
+            with self.subTest(src=src), self.assertRaises(ValueError):
+                package.frontend(self.out)
+        self.html.write_text('<script src="./desk.js"></script>')
+        self.js.write_text('window.ready=true')
+        with self.assertRaisesRegex(ValueError,'MCP Apps'):
+            package.frontend(self.out)
+
+    def test_budget_blocks_old_media_bundle(self):
+        (self.out/'base.css').write_text('')
+        (self.out/'extra.js').write_text('')
+        with self.assertRaisesRegex(ValueError,'最多'):
+            package.frontend(self.out)
+        (self.out/'extra.js').unlink()
+        self.js.write_bytes(b'ui/initialize'+b' '*1_600_000)
+        with self.assertRaisesRegex(ValueError,'预算'):
+            package.frontend(self.out)
+
+    def test_overlay_stays_separate_and_works_without_web(self):
+        with patch.object(package,'update_shared'), patch.object(package,'put') as put:
+            overlay,_=package.prepare(True,self.out/'missing',overlay=True)
+            put.assert_not_called()
+        standard=json.loads((package.BENCH/'plugin.json').read_text(encoding='utf-8'))
+        fallback=json.loads(overlay[Path('plugin.json')])
+        self.assertEqual(fallback['name'],standard['name']+'-overlay')
+        self.assertIn('兼容版',fallback['extensions']['com.doubao']['displayName']['zh'])
+        config=json.loads(overlay[package.MANIFEST])['reconfig']
+        self.assertEqual(set(config['home']),{'mode','welcome'})
+        self.assertEqual(config['home']['mode'],'overlay')
+        self.assertIn('商品链接',config['home']['welcome']['title'])
+        self.assertFalse(any(p.is_relative_to(package.WEB) for p in overlay))
+        self.assertEqual(len(config['recommendations']['persistent']),8)
+        self.assertIn(Path('skills')/package.STUDIO_INSTALL/'scripts/revise.py',overlay)
 
 
 class NativePackageTests(unittest.TestCase):
@@ -16,13 +78,27 @@ class NativePackageTests(unittest.TestCase):
         cls.version=json.loads(cls.archive.read('plugin.json'))['version']
         cls.actions=cls.config['reconfig']['recommendations']['persistent']
 
-    def test_no_iframe_or_startup_requests(self):
+    def test_lightweight_takeover_opens_full_conversation(self):
         home=self.config['reconfig']['home']
-        self.assertEqual(set(home),{'mode','welcome'})
-        self.assertEqual(home['mode'],'overlay')
-        self.assertIn('商品链接',home['welcome']['title'])
-        self.assertNotIn('先点',home['welcome']['title'])
-        self.assertFalse(any('/web/' in f for f in self.archive.namelist()))
+        self.assertEqual(home['mode'],'takeover')
+        self.assertEqual(home['conversationOpenMode'],'conversation-page')
+        self.assertEqual(home['entrypoint']['type'],'global')
+        target=home['entrypoint']['target']
+        self.assertEqual(target['type'],'html')
+        self.assertEqual(target['html']['path'],'web/index.html')
+        self.assertEqual(target['html']['permissions'],{'clipboardWrite':{}})
+        self.assertFalse(target['html'].get('startupCalls'))
+        prefix='com.doubao/workbench/web/'
+        files={n[len(prefix):]:self.archive.read(n) for n in self.archive.namelist() if n.startswith(prefix)}
+        self.assertLessEqual(len(files),3)
+        self.assertLessEqual(sum(map(len,files.values())),1_600_000)
+        self.assertIn(b'ui/initialize',files['desk.js'])
+        parser=package.Resources()
+        parser.feed(files['index.html'].decode('utf-8'))
+        parser.close()
+        self.assertEqual([Path(p).as_posix() for p in parser.scripts],['desk.js'])
+        for path in parser.paths:
+            self.assertIn(Path(path).as_posix(),files)
         self.assertLess(len(self.archive.read('com.doubao/workbench/manifest.json')),65536)
 
     def test_every_recommendation_selects_an_installed_skill(self):

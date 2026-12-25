@@ -104,7 +104,7 @@ def model(p, folder, ff, ensure):
                 return ''
     return '商品轮廓不清晰或模型验证未通过，已改用实拍剪辑。可换用完整的单品白底图。'
 
-def run(url, market, folder, tools, *, images=None, name='', color=''):
+def run(url, market, folder, tools, *, images=None, name='', color='', style=None):
     catalog.check_url(url)
     if folder.exists() and (not folder.is_dir() or any(folder.iterdir())) or folder.is_symlink():
         raise ValueError('这个目录已有文件，请指定新的项目子目录。')
@@ -127,11 +127,15 @@ def run(url, market, folder, tools, *, images=None, name='', color=''):
     if warning:
         issues.append(warning)
         print(warning,flush=True)
+    opener=reels.prepare_opener(ff,folder,style,issues) if style else None
+    if opener:
+        print('开场 · '+opener['title']+(' · 实拍转场' if warning else ' · 商品模型入画'),flush=True)
     print('4/5 剪辑和解码检查',flush=True)
     clips={}
     for key in ('youtube','tiktok'):
         try:
-            clips[key]=reels.compose(ff,folder,p,key=='youtube',not warning,trends)
+            clips[key]=reels.compose(ff,folder,p,key=='youtube',not warning,trends,
+                                     style=opener['style'] if opener else None)
         except (OSError,RuntimeError,subprocess.SubprocessError) as err:
             issues.append(key+' 未完成 '+str(err)[-480:])
     print('5/5 审片页、发布草稿和复盘表',flush=True)
@@ -140,6 +144,11 @@ def run(url, market, folder, tools, *, images=None, name='', color=''):
               topicCount=len(trends['items']),model=not warning,modelType=p.get('modelType'),
               clips=clips,notes=issues,tools=tool_report,
               disclosure='外观示意按参考图估算，无实物测量。'+p['usage'])
+    if opener:
+        info.update(style=opener['style'],requestedStyle=style,opener=opener)
+        info['disclosure']+=' 开场「'+opener['title']+'」'+(
+            '使用本商品图制作柔光转场。' if opener['style']=='cover' else
+            '使用创意插画，仅作视觉转场，不代表商品实测、真实事件或品牌合作。')
     save(folder/'report.json',info)
     review.write(folder,p,trends,info)
     print(folder,flush=True)
@@ -168,11 +177,12 @@ def main(tools=None):
     ap.add_argument('--name',default='')
     ap.add_argument('--color',default='')
     ap.add_argument('--photos-only',action='store_true')
+    ap.add_argument('--style',choices=tuple(reels.STYLES),help='选择短片开场创意')
     args=ap.parse_args()
     try:
         if args.revise is not None:
-            if args.market or args.image or args.name or args.color or args.photos_only:
-                ap.error('续改使用原商品和市场，不接受新图、商品或市场参数。')
+            if args.market or args.image or args.name or args.color or args.photos_only or args.style:
+                ap.error('续改使用原商品、市场与开场创意，不接受新的制作参数。')
             if __package__:
                 from . import revise
             else:
@@ -183,7 +193,7 @@ def main(tools=None):
         if any(x is not None for x in (args.channel,args.hook,args.cta,args.start_date)):
             ap.error('修改字幕或排期时请用 --revise 指定旧项目。')
         return 0 if run(args.url,args.market or 'US',args.out.expanduser(),tools,images=args.image,
-                        name=args.name,color=args.color) else 2
+                        name=args.name,color=args.color,style=args.style) else 2
     except Exception as exc:
         print('未完成本轮制作。'+str(exc)[:450],file=sys.stderr)
         return 1

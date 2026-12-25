@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import struct
 import tempfile
 from urllib.parse import urlparse
@@ -20,6 +19,9 @@ MANIFEST = Path('com.doubao/workbench/manifest.json')
 WEB = MANIFEST.parent / 'web'
 ICON = Path('com.doubao/assets/icon.png')
 SKILLS = BENCH / 'skills'
+DESK = ROOT / 'desk-build'
+DESK_BUDGET = 1_600_000
+DESK_LIMIT = 3
 
 
 def require(ok, text):
@@ -59,6 +61,7 @@ def update_shared():
         ('production/source.py','shot-lab','scripts'),
         ('blender/landing.py','shot-lab','scripts'),
         ('production/scenes.py','shot-lab','scripts'),
+        *((f'public/art/{id}.jpg','product-studio','scripts/openers') for id in ('dive','drift','splash','camp','rocket')),
         *((f'public/art/{id}.jpg','shot-lab','assets') for id in ('dive','drift','splash','camp')),
         ('radar/__init__.py','trend-watch','scripts/radar'),
         ('radar/ideas.py','trend-watch','scripts/radar'),
@@ -73,45 +76,74 @@ class Resources(HTMLParser):
     def __init__(self):
         super().__init__()
         self.paths = []
+        self.scripts = []
+        self.in_style = False
 
     def handle_starttag(self, tag, attrs):
         require(tag != 'base', '请移除 <base> 标签')
+        if tag == 'style':
+            self.in_style = True
         for key, value in attrs:
+            if tag == 'script' and key == 'src':
+                self.scripts.append(value)
+            if value and key == 'style':
+                check_css(value)
             if key in ('src','poster') or (key == 'href' and tag == 'link'):
                 if value and not value.startswith('data:'):
                     self.paths.append(value)
 
+    def handle_data(self, data):
+        if self.in_style:
+            check_css(data)
+
+    def handle_endtag(self, tag):
+        if tag == 'style':
+            self.in_style = False
+
+
+def check_css(text):
+    # The host signs HTML references but cannot rewrite URLs inside styles.
+    urls = re.findall(r'url\(\s*["\x27]?([^)\x27"]+)',text,re.I)
+    require(not re.search(r'@import\b',text,re.I) and all(s.startswith('data:') for s in urls),
+            '请内联样式中的图片与字体，并移除 @import')
+
 
 def frontend(folder):
-    require((folder/'index.html').is_file(), '请先生成 native-build/index.html')
+    require((folder/'index.html').is_file(), '请先生成 desk-build/index.html')
     web = {}
+    size = 0
     for file in safe_files(folder):
         relative = file.relative_to(folder)
         require(file.suffix.lower() in {'.html','.js','.mjs','.css','.jpg','.jpeg','.png','.webp','.svg','.txt','.json','.mp4','.woff2','.gif','.avif'}, f'请检查随包文件类型 {relative}')
+        require(len(web)<DESK_LIMIT, f'首页最多 {DESK_LIMIT} 个文件，请勿混入独立图形工具')
+        size += file.stat().st_size
+        require(size<=DESK_BUDGET, f'首页资源 {size:,} 字节，超过 {DESK_BUDGET:,} 字节预算')
         web[WEB / relative] = file.read_bytes()
-        if file.suffix == '.css':
-            urls = re.findall(r'url\(\s*["\x27]?([^\)\x27"]+)',file.read_text(encoding='utf8'))
-            require(all(s.startswith('data:') for s in urls), f'请内联 CSS 中的外部静态引用 {relative}')
+        if file.suffix.lower() == '.css':
+            check_css(web[WEB / relative].decode('utf-8'))
     parser = Resources()
     parser.feed(web[WEB / 'index.html'].decode('utf-8'))
+    parser.close()
     for src in parser.paths:
         u = urlparse(src)
-        require(not (u.scheme or u.netloc or u.query or u.fragment or u.path.startswith('/') or '..' in Path(src).parts),
+        require(not (u.scheme or u.netloc or u.query or u.fragment or u.path.startswith('/') or
+                     u.path!=src or '..' in Path(src).parts),
                 f'首页须使用干净的相对路径 {src}')
         require(WEB / src in web, f'HTML 引用缺失 {src}')
-    require(any(p.endswith('.js') or p.endswith('.mjs') for p in parser.paths), '未引用宿主 SDK 入口')
+    require(parser.scripts in (['./desk.js'], ['desk.js']), '首页须直接加载唯一脚本 desk.js')
+    require(b'ui/initialize' in web[WEB/'desk.js'], 'desk.js 缺少 MCP Apps 初始化协议')
     return web
 
 
 # Doubao caches same-name skills across workbenches. Version the installed
 # studio identifier while keeping the source folder stable for maintainers.
 STUDIO = 'spotdesk-product-studio'
-STUDIO_INSTALL = STUDIO + '-453'
+STUDIO_INSTALL = STUDIO + '-461'
 
 def studio_names(data):
     return data.replace(STUDIO.encode(), STUDIO_INSTALL.encode())
 
-def prepare(with_web=True, folder=ROOT / 'native-build'):
+def prepare(with_web=True, folder=DESK, *, overlay=False):
     update_shared()
     icon = (BENCH / ICON).read_bytes()
     require(icon[:8] == b'\x89PNG\r\n\x1a\n' and struct.unpack('>II',icon[16:24]) == (512,512)
@@ -155,7 +187,8 @@ def prepare(with_web=True, folder=ROOT / 'native-build'):
             if path.name == 'SKILL.md':
                 data = data.replace(b'spotdesk-',b'spotdesk-chat-')
         chat[path] = data
-        put(CHAT/path,data)
+        if not overlay:
+            put(CHAT/path,data)
     if with_web:
         package[MANIFEST] = studio_names((BENCH/MANIFEST).read_bytes())
         cfg = json.loads(package[MANIFEST])
@@ -163,15 +196,28 @@ def prepare(with_web=True, folder=ROOT / 'native-build'):
         require(len(recs)==len(skill_names) and {item['action']['target']['name'] for item in recs}==skill_names,
                 '推荐入口与技能目录不一致')
         require(len({item['id'] for item in recs})==len(recs), '重复的推荐入口')
-        home = cfg['reconfig']['home']
-        require(cfg['schemaVersion']=='1.0' and home['mode']=='overlay' and
-                set(home)=={'mode','welcome'} and home['welcome']['title'].strip(), '首页必须由豆包原生展示')
-        # The native home uses only host-rendered controls. The optional
-        # offline studio is a separate HTML deliverable, never a skill asset.
-        frontend(folder)
-        require(len(package[MANIFEST])<65536,'请保持原生首页清单简短')
-        require(not any(path.is_relative_to(WEB) for path in package),'原生首页不加载网页')
-        print(f'Native homepage: {len(package[MANIFEST]):,} bytes')
+        require(cfg['schemaVersion']=='1.0','工作台协议版本不符')
+        if overlay:
+            # This variant has no local web dependency and a distinct identity.
+            cfg['reconfig']['home']={'mode':'overlay','welcome':{'title':'贴一个商品链接，做两条海外短片'}}
+            meta['name']+='-overlay'
+            label=meta['extensions']['com.doubao']['displayName']
+            label['zh']+=' · 兼容版'
+            label['en']+=' (Compatibility)'
+            package[Path('plugin.json')]=encode(meta)
+            package[MANIFEST]=encode(cfg)
+        else:
+            home = cfg['reconfig']['home']
+            entry = home['entrypoint']
+            target = entry['target']
+            require(home['mode']=='takeover' and home['conversationOpenMode']=='conversation-page' and
+                    entry['type']=='global' and target['type']=='html' and target['html']['path']=='web/index.html',
+                    '请核对自定义首页及会话入口')
+            require(target['html'].get('permissions')=={'clipboardWrite':{}},'首页只申请剪贴板写入')
+            web = frontend(folder)
+            package.update(web)
+            print(f'Workbench homepage: {len(web)} files, {sum(map(len,web.values())):,} bytes')
+        require(len(package[MANIFEST])<65536,'请保持工作台清单简短')
     return package, chat
 
 
@@ -198,10 +244,15 @@ def archive(name, data):
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--chat-only',action='store_true')
-    ap.add_argument('--web-dir',type=Path,default=ROOT/'native-build')
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument('--chat-only',action='store_true')
+    mode.add_argument('--overlay-only',action='store_true',help='只构建 merchant-workbench-overlay.zip 兼容版')
+    ap.add_argument('--web-dir',type=Path,default=DESK)
     args = ap.parse_args()
-    wb, plugin = prepare(not args.chat_only, args.web_dir.resolve())
-    archive('merchant-plugin',plugin)
-    if not args.chat_only:
-        archive('merchant-workbench',wb)
+    wb, plugin = prepare(not args.chat_only, args.web_dir.resolve(), overlay=args.overlay_only)
+    if args.overlay_only:
+        archive('merchant-workbench-overlay',wb)
+    else:
+        archive('merchant-plugin',plugin)
+        if not args.chat_only:
+            archive('merchant-workbench',wb)

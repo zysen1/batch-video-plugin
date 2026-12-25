@@ -1,4 +1,5 @@
 """Silent social edits from supplied photos and an optional rendered 3D turntable."""
+import hashlib
 import json
 import math
 import re
@@ -12,6 +13,21 @@ else:
     from channels import visual_story
 
 FPS = 24
+HERE = Path(__file__).resolve().parent
+# Only these built-in keys can select filters or artwork. A campaign keeps
+# its own validated copy, so revisions also work after a package upgrade.
+STYLES = {
+    # Title, xfade, colour of the light, lead-in frames, dissolve frames
+    'dive': ('高空俯冲','smoothdown','83FBD5',23,7),
+    'drift': ('飞车破空','smoothright','FFB365',22,6),
+    'splash': ('冰浪瞬间','circleopen','A4F4FF',25,8),
+    'camp': ('山野入夜','fadeblack','FFBF73',28,10),
+    'rocket': ('精准着陆','vertopen','FFD191',26,7),
+    'cover': ('湖畔晨光','fadewhite','FFE7B1',24,10),
+}
+ART_FILE = 'opener.jpg'
+SEQUENCE = 'model/frames/%04d.png'
+
 BASE = """[Script Info]
 ScriptType: v4.00+
 PlayResX: 720
@@ -73,6 +89,11 @@ def clean(s, limit=42):
 
 def feature(item,kind):
     alt=clean(item.get('alt'),350)
+    # A folded-back canopy is not evidence of a collapsed stroller frame.
+    if re.search(r'\bcanopy\b',alt,re.I) and (
+            item.get('role')=='detail' or
+            re.search(r'\b(?:canopy (?:shown |is )?folded|folded(?: back)? canopy)\b',alt,re.I)):
+        return 'The canopy','Take a closer look at the canopy.'
     for pattern, title, question in FEATURES.get(kind,[])+FEATURES['common']:
         if re.search(r'\b(?:'+pattern+r')\b',alt,re.I):
             return title,question
@@ -134,7 +155,7 @@ def label(t,end,text,x,y,size,ink,motion=0,hero=False,stretch=100):
     return line(t,end,position+rf'\fn{font}\fs{size}\b{0 if hero else 1}\fscx{stretch}'+color(ink),text,3)
 
 
-def plan(product,model,yt,angle):
+def plan(product,model,yt,angle,*,style=None):
     """Distinct cuts for a quick social hook and a longer buying guide."""
     pics=[]
     seen=set()
@@ -163,8 +184,16 @@ def plan(product,model,yt,angle):
         scenes.sort(key=lambda i: not re.search(r'\bdog sitting\b',i.get('alt',''),re.I))
     unique={}
     for i in close:
-        unique.setdefault(feature(i,kind)[0] or i['file'],i)
+        title=feature(i,kind)[0] or i['file']
+        # Keep the feature order. A full view mentioning wheels is a weaker
+        # match than a wheel close-up, even when the full view is larger.
+        preferred='product' if title=='The fold' else 'detail'
+        if title not in unique or (unique[title].get('role')!=preferred and i.get('role')==preferred):
+            unique[title]=i
     close=list(unique.values())
+    if story=='stroller':
+        priority={'The fold':0 if yt else 1,'Wheel detail':1 if yt else 0}
+        close.sort(key=lambda i:priority.get(feature(i,kind)[0],2))
     if story=='pet_trailer':
         prefer='The bike connection' if yt else 'Mesh detail'
         close.sort(key=lambda i:feature(i,kind)[0]!=prefer)
@@ -175,6 +204,7 @@ def plan(product,model,yt,angle):
     size=capacity(product)
     opening,final,question={
         'pet_trailer':('A ride for two?', 'Bring your co-pilot?', 'Check the fit for your pet and bike.'),
+        'stroller':('Out for a stroll?', 'Room in the trunk?', 'Check the dimensions against your storage space.'),
         'pet':('Out together?', 'Where to next?', 'What size would you want to see?'),
         'bike':('Next ride?', 'Will it fit your bike?', 'Check your setup before ordering.'),
         'wheel':('Ready to roll?', 'Which route first?', 'Check the width before you order.'),
@@ -193,13 +223,15 @@ def plan(product,model,yt,angle):
         shots.append((item,n,title,caption,zoom))
     def take(options):
         return next((i for i in options if i['file'] not in used), None)
-    first=cover[0]
+    # Match the 3D silhouette to an actual product shot immediately after
+    # the opening. The later lifestyle shot still shows the product in use.
+    first=main if style else cover[0]
     photo(first,51 if yt else 34,opening,'')
     # Keep the actual packshot and one close view before the orbit.
     left=take((([main]+close) if yt else close+[main])+products)
     if left:
         title,caption=feature(left,kind) if left!=main else ('','')
-        subject = size+' capacity' if size else {'garment':'The silhouette','pet_trailer':'The trailer',
+        subject = size+' capacity' if size else {'garment':'The silhouette','pet_trailer':'The trailer','stroller':'The stroller',
             'pet':'A closer look','fold':'The full shape','bike':'The setup','wheel':'Side profile'}.get(story,'The design')
         photo(left,38 if yt else 27,title or subject,caption)
     right=take((close+[main] if yt else [main]+close)+products)
@@ -220,7 +252,7 @@ def plan(product,model,yt,angle):
     if alt:
         title,caption=feature(alt,kind)
         if alt in scenes or alt in worn:
-            title={'backpack':'On the move','garment':'The fit','headphones':'In use',
+            title={'backpack':'On the move','garment':'The fit','headphones':'In use','stroller':'On a walk',
                    'pet_trailer':'Together outside','pet':'Out together','bike':'On the move'}.get(story,'In use')
             if kind=='other':
                 caption=''
@@ -353,7 +385,166 @@ def inspect(ffmpeg,path):
     return {'_mode':'photo'}
 
 
-def compose(ffmpeg,folder,p,yt,model,trends,*,previous=None):
+def prepare_opener(ffmpeg,folder,style,notes):
+    """Snapshot a bundled illustration. Never use the sample bottle as a backdrop."""
+    if style not in STYLES:
+        raise ValueError('未知的短片创意。')
+    if style=='cover':
+        return dict(style='cover',title=STYLES['cover'][0],background='product')
+    directory=HERE/'openers'
+    if not directory.exists() and HERE.name=='production':
+        directory=HERE.parent/'public'/'art'
+    artwork=directory/(style+'.jpg')
+    copy=folder/ART_FILE
+    try:
+        if (directory.is_symlink() or artwork.is_symlink() or not artwork.is_file()
+                or not 0<artwork.stat().st_size<=4*1024*1024):
+            raise ValueError('缺少插画')
+        data=artwork.read_bytes()
+        if not data.startswith(b'\xff\xd8\xff'):
+            raise ValueError('无法识别插画')
+        copy.write_bytes(data)
+        inspect(ffmpeg,copy)
+    except (ValueError,RuntimeError,OSError,subprocess.SubprocessError):
+        copy.unlink(missing_ok=True)
+        notes.append('未取得可用的「'+STYLES[style][0]+'」插画，已改用本商品实拍柔光开场。')
+        return prepare_opener(ffmpeg,folder,'cover',notes)
+    return dict(style=style,title=STYLES[style][0],background=ART_FILE,
+                sha256=hashlib.sha256(data).hexdigest())
+
+
+def opening_spec(style,model,yt):
+    _,transition,_,lead,blend=STYLES[style]
+    # The product appears within the first second even without a mesh.
+    return dict(style=style,transition=transition,leadFrames=(lead if model else lead//2)+(4 if yt else 0),
+                blendFrames=blend,foreground=SEQUENCE if model else None)
+
+
+def atmospheric_light(style,length,model):
+    """Timed light and particles on the illustration, always behind the mesh."""
+    _,_,tint,_,_=STYLES[style]
+    end=length/FPS
+    result=BASE
+    if model:
+        wash='FFE7BC' if style=='cover' else '071321'
+        result+=line(0,end,r'\pos(0,0)\p1\1a&HFF&\t(130,490,\1a&H56&)'+color(wash),rect(720,1280))
+        # A soft, concentric pool behind the product separates dark surfaces
+        # from the location. All animation uses the same source clock.
+        for i in range(24):
+            r=474-14*i
+            k=round(.5523*r)
+            disc=(f'm {r} 0 b {r+k} 0 {2*r} {r-k} {2*r} {r} {2*r} {r+k} {r+k} {2*r} {r} {2*r} '
+                  f'{r-k} {2*r} 0 {r+k} 0 {r} 0 {r-k} {r-k} 0 {r} 0')
+            result+=line(.22,end,rf'\pos({360-r},{631-r})\p1\fad(280,0)\1a&HF9&'+color(tint),disc)
+    if style in ('dive','drift'):
+        for i in range(15):
+            q=(i*137)%720
+            height=95+23*(i%6)
+            if style=='dive':
+                move=rf'\move({q},1330,{q},-280)'
+                path=rect(2+i%3,height)
+            else:
+                move=rf'\move(850,{q+283},-360,{q+196})'
+                path=rect(height,3+i%4)
+            result+=line(.028*i,min(end,.028*i+.45),move+r'\p1\fad(60,80)\1a&H58&'+color(tint),path)
+    elif style=='splash':
+        for t in (.09,.26,.42):
+            ring='m 90 0 b 140 0 180 40 180 90 180 140 140 180 90 180 40 180 0 140 0 90 0 40 40 0 90 0'
+            result+=line(t,end,r'\an5\pos(360,640)\p1\bord2\1a&HFF&\3a&H59&\fad(80,170)'
+                         +r'\t(0,580,\fscx700\fscy700)'+color(tint).replace(r'\1c',r'\3c'),ring)
+    elif style=='camp':
+        for i in range(30):
+            x,y=(i*193)%720,600+(i*61)%622
+            result+=line(.013*i,end,rf'\move({x},{y},{x+43},{y-125-i*6})\p1\fad(110,210)'
+                         +color(tint),rect(2+i%3,4+i%6))
+    elif style=='rocket':
+        for x in (72,648):
+            result+=line(.1,end,rf'\move({x},223,{x},842,0,560)\p1\fad(70,170)'
+                         +color(tint),rect(3,102))
+        for t in (.25,.4):
+            result+=line(t,end,r'\an5\pos(360,899)\p1\bord3\1a&HFF&\3a&H55&\fad(60,220)'
+                         +r'\t(0,640,\fscx380\fscy380)'+color(tint).replace(r'\1c',r'\3c'),
+                         'm 120 0 b 280 0 280 36 120 36 -40 36 -40 0 120 0')
+    else:
+        # A warm shaft of light over the current product, no sample artwork.
+        for i in range(15):
+            x=i*26
+            result+=line(0,end,rf'\move({x-637},-130,{x+590},-130)\frz-14\p1\1a&HF6&'
+                         +color(tint),rect(510-i*24,1740))
+    return result
+
+
+def add_opener(spec,folder,wd,inputs,filters,index,product_path):
+    """Render an animated plate and the product's own turntable, then reveal its photo."""
+    style=spec['style']
+    lead=spec['leadFrames']
+    blend=spec['blendFrames']
+    length=lead+blend
+    model=bool(spec['foreground'])
+    # Whole-image camera moves on fixed illustrations. The foreground rotation
+    # is produced by Blender's actual frames, never a warped product photo.
+    background=folder/ART_FILE if style!='cover' else product_path
+    inputs+=['-threads','1','-i',str(background)]
+    t=f'(on/{length-1})'
+    zoom,x,y={
+        'dive':(f'1+0.48*{t}*{t}','0.50',f'0.15+0.83*{t}'),
+        'drift':('1.015',f'0.78-0.62*{t}','0.5'),
+        'splash':(f'1+0.44*(1-{t})*(1-{t})','0.5','0.45'),
+        'camp':(f'1+0.13*{t}',f'0.36+0.08*{t}','0.59'),
+        'rocket':('1.18','0.5',f'1-(1-{t})*(1-{t})'),
+        'cover':(f'1.15-0.14*{t}','0.5','0.5'),
+    }[style]
+    # Bound intermediates for unusual product aspect ratios. The actual product
+    # photo is shown uncut after this soft-focus background.
+    raw=f'[{index}:v]'
+    if style=='cover':
+        # Matte transparent photos onto warm paper before blurring so their
+        # hidden RGB values do not introduce a black frame or a second SKU.
+        filters.append(raw+'scale=616:1040:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba[softpic]')
+        filters.append('color=c=0xF8F0DE:s=720x1280:r=24,trim=end_frame=1[paper]')
+        raw='[paper][softpic]overlay=(W-w)/2:(H-h)/2:format=auto,'
+        base='format=yuv444p'+(',gblur=sigma=78:steps=3' if model else '')
+    else:
+        base='scale=1080:1920:force_original_aspect_ratio=increase:flags=bicubic'
+    camera=(f"zoompan=z='{zoom}':x='(iw-iw/zoom)*({x})':y='(ih-ih/zoom)*({y})':"
+            f"d={length}:fps={FPS}:s=720x1280")
+    # Landscape art needs a portrait-sized crop that travels across the
+    # landscape. zoompan alone would squeeze the whole frame to portrait.
+    if style not in ('cover','rocket'):
+        base='scale=3420:1924:flags=bicubic'
+        camera=(f"zoompan=z='{zoom}':x='(iw-iw/zoom)*({x})':y='(ih-ih/zoom)*({y})':"
+                f"d={length}:fps={FPS}:s=2276x1280,"
+                f"crop=720:1280:x='(iw-ow)*({x.replace('on','n')})':y=0")
+    (Path(wd)/'light.ass').write_text(atmospheric_light(style,length,model),encoding='utf-8')
+    focus=''
+    if model and style!='cover':
+        focus=','.join(f"gblur=sigma={s}:enable='gte(n,{n})'" for s,n in ((2,7),(5,9),(10,12)))+','
+    filters.append(f'{raw}{base},{camera},setsar=1,format=yuv444p,{focus}ass=light.ass[plate]')
+    if model:
+        inputs+=['-threads','1','-framerate','18','-start_number','1','-i',str(folder/SEQUENCE)]
+        # Hold the last available transparent frame on slower, longer editions.
+        filters.append(f'[{index+1}:v]scale=676:676:flags=lanczos,format=rgba,setsar=1,fps=24[mesh]')
+        # Camera-locked movement. The last third is clear for silhouette inspection.
+        u=f'clip((n-4)/{lead-9},0,1)'
+        back=f'pow(1-{u},3)'
+        x,y={
+            'dive': ('0',f'-1060*{back}+36*sin(PI*{u})'),
+            'drift': (f'-805*{back}',f'-56*sin(PI*{u})'),
+            'splash': ('0',f'1030*{back}-62*sin(PI*{u})'),
+            'camp': (f'785*{back}',f'28*{back}'),
+            'rocket': ('0',f'-1060*pow(1-{u},2)+23*sin(PI*{u})'),
+            'cover': ('0',f'64*{back}'),
+        }[style]
+        filters.append(f"[plate][mesh]overlay=x='(W-w)/2+({x})':y='(H-h)/2+({y})':format=auto[hero]")
+    source='hero' if model else 'plate'
+    # xfade requires identical SAR, rate, pixel format, and time base.
+    filters.append(f'[{source}]format=yuv444p,settb=1/{FPS},setpts=N[opening]')
+    filters.append(f'[o0]format=yuv444p,settb=1/{FPS},setpts=N[clean]')
+    filters.append(f"[opening][clean]xfade=transition={spec['transition']}:duration={blend/FPS:.6f}:"
+                   f"offset={lead/FPS:.6f},format=yuv420p[styled]")
+
+
+def compose(ffmpeg,folder,p,yt,model,trends,*,previous=None,style=None):
     folder=Path(folder).resolve()
     output='YouTube-Shorts' if yt else 'TikTok'
     ideas=[r for r in (trends or {}).get('items',[]) if isinstance(r,dict) and
@@ -362,19 +553,27 @@ def compose(ffmpeg,folder,p,yt,model,trends,*,previous=None):
     angle=ideas[0]['angle'] if ideas else ''
     frames_dir=folder/'model'/'frames'
     model=bool(model and all((frames_dir/f'{i:04d}.png').is_file() for i in range(1,25)))
+    if style is not None and style not in STYLES:
+        raise ValueError('未知的短片创意。')
+    opener=opening_spec(style,model,yt) if style else None
+    lead=opener['leadFrames'] if opener else 0
     if previous is None:
-        shots=plan(p,model,yt,angle)
+        shots=plan(p,model,yt,angle,style=style)
     else:
         # A revision follows the saved shot list, even when today's automatic
         # shot planner would select different photos or a different opening.
         photos={item['file']:item for item in p['images']}
         shots=[]
-        for entry in previous:
+        if previous[0].get('opener')!=opener:
+            raise ValueError('原项目的开场创意与分镜不一致。')
+        for j,entry in enumerate(previous):
             item=None if entry['source']=='model/frames/%04d.png' else photos[entry['source']]
             zoom=entry.get('zoom',1.4 if entry['headline']=='Up close' else 1)
-            shots.append((item,round((entry['end']-entry['start'])*FPS),
-                          entry['headline'],entry['shot'],zoom))
-    total=sum(i[1] for i in shots)
+            n=round((entry['end']-entry['start'])*FPS)-(lead if j==0 else 0)
+            if n<=0 or (opener and j==0 and n<=opener['blendFrames']):
+                raise ValueError('原分镜时长不足以还原创意。')
+            shots.append((item,n,entry['headline'],entry['shot'],zoom))
+    total=sum(i[1] for i in shots)+lead
     frames=0
     inputs,filters,timeline=[],[],[]
     front,behind=BASE,BASE
@@ -382,7 +581,8 @@ def compose(ffmpeg,folder,p,yt,model,trends,*,previous=None):
     with tempfile.TemporaryDirectory(dir=folder) as wd:
         for i,shot in enumerate(shots):
             item,n,title,tag,zoom=shot
-            start,stop=frames/FPS,(frames+n)/FPS
+            length=n+(lead if i==0 else 0)
+            start,stop=frames/FPS,(frames+length)/FPS
             if item:
                 source=item['file']
                 path=(folder/source).resolve()
@@ -398,7 +598,8 @@ def compose(ffmpeg,folder,p,yt,model,trends,*,previous=None):
                                 _dark=dark or item.get('_dark',False))
                 shot=(item,n,title,tag,zoom)
             exact=bool(previous and (previous[i].get('hook') or previous[i].get('cta')))
-            bg,lower,upper=graphic(start,stop,shot,i,len(shots),p,yt,exact=exact)
+            caption_start=(lead+opener['blendFrames'])/FPS if opener and i==0 else start
+            bg,lower,upper=graphic(caption_start,stop,shot,i,len(shots),p,yt,exact=exact)
             front+=upper
             behind+=lower
             duration=str(n/FPS)
@@ -441,6 +642,9 @@ def compose(ffmpeg,folder,p,yt,model,trends,*,previous=None):
             filters.append(f"[base{i}][im{i}]overlay=x='{xx}':y='{yy}':format=auto,format=yuv420p,trim=end_frame={n},setpts=PTS-STARTPTS[o{i}]")
             record=dict(start=start,end=stop,source=source,headline=title,shot=tag,
                         role=item.get('role','product') if item else '3d')
+            if opener and i==0:
+                record['opener']=opener
+                record['headlineStart']=caption_start
             if zoom!=1:
                 record['zoom']=zoom
             if previous is not None:
@@ -450,17 +654,23 @@ def compose(ffmpeg,folder,p,yt,model,trends,*,previous=None):
             elif angle and title.casefold()==angle.casefold():
                 record['topicSource']=ideas[0]['url']
             timeline.append(record)
-            frames+=n
+            frames+=length
         (Path(wd)/'under.ass').write_text(behind,encoding='utf-8')
         (Path(wd)/'over.ass').write_text(front,encoding='utf-8')
-        filters.append(''.join(f'[o{i}]' for i in range(len(shots)))+f'concat=n={len(shots)}:v=1:a=0,ass=over.ass,format=yuv420p[video]')
+        if opener:
+            add_opener(opener,folder,wd,inputs,filters,len(shots),folder/timeline[0]['source'])
+        first='[styled]' if opener else '[o0]'
+        filters.append(first+''.join(f'[o{i}]' for i in range(1,len(shots)))+f'concat=n={len(shots)}:v=1:a=0,ass=over.ass,format=yuv420p[video]')
         path=Path(wd)/'film.mp4'
         ff(ffmpeg,['-filter_complex_threads','3',*inputs,'-filter_complex',';'.join(filters),'-map','[video]','-an',
                    '-frames:v',str(total),'-c:v','libx264','-threads','3','-crf','17','-preset','veryfast','-movflags','+faststart',str(path)],wd)
         ff(ffmpeg,['-xerror','-threads','2','-i',str(path),'-f','null','-'],wd)
-        points='+'.join('eq(n\\,%d)'%int((q['start']+q['end'])*12) for q in timeline)
-        cols=3 if len(shots)>4 or len(shots)==3 else 2
-        tile=f'{cols}x{math.ceil(len(shots)/cols)}'
+        samples=[int((q.get('headlineStart',q['start'])+q['end'])*12) for q in timeline]
+        if opener:
+            samples[:0]=[2,lead-2]
+        points='+'.join('eq(n\\,%d)'%frame for frame in samples)
+        cols=4 if len(samples)>6 else 3 if len(samples)>4 or len(samples)==3 else 2
+        tile=f'{cols}x{math.ceil(len(samples)/cols)}'
         ff(ffmpeg,['-filter_threads','2','-threads','1','-i',str(path),'-vf',f'select={points},scale=216:384,tile={tile}','-frames:v','1','-q:v','2',str(folder/(output+'-check.jpg'))],wd)
         (folder/(output+'-shots.json')).write_text(json.dumps(timeline,indent=2,ensure_ascii=False),encoding='utf-8')
         path.replace(folder/(output+'.mp4'))

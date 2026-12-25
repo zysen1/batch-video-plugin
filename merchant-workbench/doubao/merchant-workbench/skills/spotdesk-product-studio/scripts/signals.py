@@ -57,17 +57,45 @@ NOUNS = ('coffee maker','coffee grinder','travel mug','water bottle','tumbler',
          'fleece jacket','windbreaker','rain jacket','summer dress','linen shirt',
          'hoodie','sweater','laptop backpack','travel backpack','daypack',
          'dog travel','bike trailer','bicycle trailer','bike rack','bicycle rack',
-         'pet carrier','pet stroller','cat carrier','dog harness','dog leash',
+         'pet carrier','pet stroller','stroller','baby carrier','high chair','diaper bag',
+         'cat carrier','dog harness','dog leash',
          'pet feeder','dog bed','bird feeder','ski rack','roof box','car seat',
          'bike bag','bicycle bag','bike lights','cycling gloves','hiking boots',
          'camping chair','camping stove','sleeping bag','hiking poles','kayak',
          'espresso machine','blender','stand mixer','robot vacuum','projector',
-         'action camera','digital camera','portable speaker','gaming headset')
+         'action camera','digital camera','portable speaker','gaming headset',
+         'electric kettle','milk frother','pour over coffee','air purifier','humidifier',
+         'cordless vacuum','vacuum cleaner','monitor arm','electric toothbrush',
+         'electric scooter','electric bike','bike helmet','bike lock','trail camera')
+
+# These are fixed, market-specific search terms, never pieces of the merchant's
+# title or a photo description. A more specific pet term wins over "stroller".
+TOPIC_TERMS = {
+    'stroller': {
+        'en':'stroller|strollers|pushchair|pram|jogging stroller|travel stroller',
+        'DE':'Kinderwagen|Reisebuggy|Sportkinderwagen',
+        'JP':'ベビーカー|ベビーバギー',
+    },
+    'coffee grinder': {
+        'en':'coffee grinder|coffee grinders|burr grinder|espresso grinder|coffee mill',
+        'DE':'Kaffeemühle|Kaffeemühlen|Espressomühle',
+        'JP':'コーヒーミル|コーヒーグラインダー',
+    },
+}
+SYNONYMS = (
+    ('pet stroller',r'\b(?:dog|cat|pet) (?:stroller|pram|pushchair)s?\b|ペットカート|宠物推车'),
+    ('stroller',r'\b(?:pushchairs?|prams?|kinderwagen|reisebuggy|sportkinderwagen)\b|ベビーカー|ベビーバギー|婴儿车|婴儿推车'),
+    ('coffee grinder',r'\b(?:burr grinder|espresso grinder|coffee mill)s?\b|\b(?:kaffee|espresso)mühle[n]?\b|コーヒー(?:ミル|グラインダー)|磨豆机'),
+    ('electric bike',r'\be bikes?\b'),
+    ('electric scooter',r'\be scooters?\b'),
+)
 
 PET_TRIP = ('dog travel|traveling with dogs|travelling with dogs|dog-friendly trips|'
             'traveling with pets|road trips with dogs|pet travel')
 RIDE = 'bike travel|cycling trips|cycle touring|bike touring|biking trails|bikepacking'
 OUTING = {
+    'stroller': 'traveling with a baby|travelling with a baby|traveling with a toddler|baby travel gear|family travel tips',
+    'coffee grinder': 'grinding coffee|grind size|coffee brewing|home espresso|brewing coffee',
     'dog travel': PET_TRIP, 'pet carrier': PET_TRIP, 'pet stroller': PET_TRIP,
     'cat carrier': 'traveling with cats|pet travel',
     **{n:RIDE for n in ('bike trailer','bike rack','bicycle trailer','bicycle rack',
@@ -83,11 +111,14 @@ def product_hint(product):
     name = product.get('name','')
     if product.get('category') != 'other':
         return _topic(name)
-    labels = [i['alt'] for i in product.get('images',[]) if
-              isinstance(i,dict) and isinstance(i.get('alt'),str)][:16]
+    labels = list(dict.fromkeys(' '.join(i['alt'][:350].casefold().split()) for i in product.get('images',[]) if
+              isinstance(i,dict) and isinstance(i.get('alt'),str)))[:16]
     votes = Counter(_topic(x) for x in labels)
     votes.pop('',None)
-    term = _topic(name) or (votes.most_common(1)[0][0] if votes and max(votes.values())>=2 else '')
+    # Reject duplicate descriptions and ties between unrelated products.
+    key = votes.most_common(2)
+    clear = key and key[0][1]>=2 and (len(key)==1 or key[0][1]>key[1][1])
+    term = _topic(name) or (key[0][0] if clear else '')
     if term in ('bike trailer','bicycle trailer','pet carrier','pet stroller') and sum(
             bool(re.search(r'\b(?:dog|puppy)s?\b',x,re.I)) for x in labels)>=2:
         return 'dog travel'
@@ -97,7 +128,10 @@ def product_hint(product):
 def _topic(keyword):
     if not isinstance(keyword,str):
         return ''
-    words=' '.join(re.findall('[a-z]+',keyword[:200].lower()))
+    words=' '.join(re.findall(r'[^\W\d_]+',keyword[:350].casefold()))
+    for term, pattern in SYNONYMS:
+        if re.search(pattern,words):
+            return term
     return next((term for term in NOUNS if re.search(r'\b'+term.replace('-',' ')+r's?\b', words)), '')
 AVOID = re.compile(
     r'\b(?:kill(?:ed|s)?|dead|dies?|death|victim|tragedy|terror|shooting|war|crime|murder|'
@@ -108,7 +142,9 @@ AVOID = re.compile(
     r'blue jackets|yellow jackets|bad|worst|avoid|hate|not so much|failed|failures?|'
     r'cheapest|save|savings|buy now|selling|sale|deals?|discounts?|clearance|coupon|'
     r'prices?|all-time low|half.price|sponsored|press release)\b|[$€£¥]\s*\d|\d\s*%|'
-    r'死亡|事故|危険|手術|災害|セール|リコール', re.I)
+    r'死亡|事故|危険|手術|災害|セール|リコール|'
+    r'\b(?:stolen|steal\w*|theft|robbery|crash\w*|hit by|struck|dragging|abandon\w*|'
+    r'unattended|missing|suspicious|police|kidnapp\w*|hospital\w*|evacuat\w*)\b', re.I)
 # Higher scores mean closer visual fit, not higher search traffic.
 LAYER = re.compile(r'\b(?:winter (?:layers?|layering|outfits|looks)|cold.weather outfits?|'
                    r'lagenlook|tenue hiver|winterjacke|chaqueta de invierno|giacca invernale|winterjas)\b|冬コーデ|重ね着', re.I)
@@ -122,6 +158,11 @@ PACK = re.compile(r'\b(?:travel|airport|carry.on|flight) (?:essentials?|packing 
 BACKPACK = re.compile(r'\b(?:backpacks?|daypacks?|rucksacks?|reiserucksack|sacs? à dos|mochilas?|zaino|rugzak)\b|リュック|バックパック', re.I)
 PACKING = re.compile(r'\b(?:packing (?:tips|list|hacks?|light)|pack light|one.bag travel|carry.on packing|handgepäck|bagage cabine|equipaje de mano|bagaglio a mano|handbagage)\b|機内持ち込み',re.I)
 STYLE = re.compile(r'\b(?:street style|outfit ideas|everyday outfits?|summer outfits?)\b',re.I)
+STROLLER_USE = re.compile(r'\b(?:review\w*|choos\w*|picking|guide|compact|fold\w*|storage|'
+                          r'carry.on|lightweight|travel\w*|airport\w*|luggage|hiking|walking|'
+                          r'jogging|running|everyday|vacation\w*|on the go|tips|gear|essentials?|'
+                          r'test\w*|kauf\w*|reise\w*|urlaub\w*|handgepäck|leicht\w*)\b|'
+                          r'旅行|手荷物|選び方|収納|折りたたみ|軽量|比較|お出かけ',re.I)
 
 
 def _idea(category, title, topic='', market=''):
@@ -129,6 +170,31 @@ def _idea(category, title, topic='', market=''):
     screened = re.sub(r'\b[Dd]ie (?=[A-ZÄÖÜ])','',title) if market=='DE' else title
     if AVOID.search(screened) or re.search(r'\b(?:Unfall|Rückruf|Notfall|verletzt|getötet|starb|Todesfall)\b',title,re.I):
         return None
+    if topic in TOPIC_TERMS and category=='other':
+        if topic=='stroller' and re.search(r'\b(?:cat|pet|dog|doll|rule|restriction|regulation|ban)s?\b|ペット|犬用|人形',title,re.I):
+            return None
+        terms = TOPIC_TERMS[topic]
+        # A direct match is stronger than an adjacent lifestyle story.
+        direct = any(re.search(r'\b'+re.escape(t)+r's?\b',title,re.I)
+                     for t in terms['en'].split('|'))
+        if market in terms:
+            direct |= any(t.casefold() in title.casefold() for t in terms[market].split('|'))
+        adjacent = any(re.search(r'\b'+re.escape(t)+r'\b',title,re.I)
+                       for t in OUTING[topic].split('|'))
+        if not direct and not adjacent:
+            return None
+        if topic=='stroller':
+            # Avoid recurring newspaper column titles, sports props and crime
+            # stories that mention a stroller without a relevant product use.
+            if not adjacent and not STROLLER_USE.search(title):
+                return None
+            if TRIP.search(title) or re.search(r'\bluggage\b|手荷物',title,re.I):
+                return (9 if direct else 4,'PACK FOR A TRIP',
+                        '从接驳与行李收纳切入，有实拍证据时展示推车折叠前后。不承诺航司适配、承重或使用安全。')
+            return (8 if direct else 4,'OUT FOR A WALK',
+                    '以带娃出行的准备工作为切口，展示实拍中的推行或收纳细节。不推断适龄、安全性或航司登机规则。')
+        return (8 if direct else 4,'MORNING BREW',
+                '用早晨冲咖啡的操作顺序组织镜头，实拍展示器具细节，不借报道承诺研磨精度或风味。')
     if category == 'backpack':
         if BACKPACK.search(title):
             if re.search(r'commut\w+|laptop|office|work bag|everyday',title,re.I):
@@ -172,7 +238,8 @@ def _sources(category, market, topic=''):
     local={'garment':garments,'headphones':phones,'backpack':PACK_TERMS.get(market)}.get(category)
     queries = [local] if local else list(QUERIES[category])
     if topic and not local:
-        queries.insert(0,topic)
+        terms=TOPIC_TERMS.get(topic,{})
+        queries.insert(0,terms.get(market,terms.get('en',topic)))
         if topic in OUTING and category=='other' and lang=='en':
             queries.append(OUTING[topic])
     for index, terms in enumerate(queries):
@@ -271,6 +338,7 @@ def collect(category, market, keyword=''):
         result['notice']='未识别到可安全检索的具体品类，未发送商品信息。'
         return result
     work = dict(_sources(category,country,topic))
+    result.update(topic=topic,feedsChecked=len(work),feedsRead=0)
     responses = queue.Queue()
 
     def query(name, url):
@@ -298,6 +366,8 @@ def collect(category, market, keyword=''):
         work.pop(name)
         if error:
             result['errors'].append(name+' · '+error)
+        else:
+            result['feedsRead']+=1
         leads.extend(matches)
     result['errors'].extend(name+' · 超时' for name in work)
     titles, urls, angles = set(), set(), {}
@@ -312,7 +382,9 @@ def collect(category, market, keyword=''):
         result['items'].append(item)
         if len(result['items'])==6:
             break
-    if not result['items']:
+    if not result['feedsRead']:
+        result['notice'] = '本次选题来源均未返回可读内容，暂用常规商品主题，请稍后联网重试。'
+    elif not result['items']:
         result['notice'] = '本次没有可核验的近期相关选题，建议使用常规商品主题。'+NOTICE
     return result
 

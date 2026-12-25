@@ -86,8 +86,18 @@ def _filename(films,key):
 def visual_story(images):
     """Only visual terms in photo captions select a specialist buying question."""
     lines=[_line(item.get('alt'),360) for item in images if isinstance(item,dict)]
+    # A dog or bicycle in a lifestyle shot can be incidental. Identify a
+    # stroller from primary product captions before classifying accessories.
+    primary=[_line(i.get('alt'),360) for i in images if isinstance(i,dict)
+             and i.get('role') in ('product','detail')]
     def seen(pattern):
         return any(re.search(r'\b(?:'+pattern+r')\b',line,re.I) for line in lines)
+    pushchair=r'\b(?:strollers?|prams?|pushchairs?)\b'
+    if (any(re.search(pushchair,alt,re.I) for alt in primary)
+            or sum(bool(re.search(pushchair,alt,re.I)) for alt in set(lines))>=2):
+        if seen(r'(?:dog|cat|pet) (?:stroller|pram|pushchair)s?'):
+            return 'pet'
+        return 'stroller'
     animal=seen('dog|dogs|puppy|pet|pets|cat|cats')
     cycling=seen('bike|bicycle|cyclist|cycling|bikepacking')
     trailer=seen('trailer|trailers')
@@ -127,6 +137,15 @@ def _creative(name,category,color,market,images=()):
         category=visual_story(images)
     animal='dog' if has('dog|dogs|puppy') else 'pet'
     topics = {
+        'stroller': (
+            'Where to with the stroller?',
+            'A walk in the park or a day in town? What would you check first?',
+            'Which detail would help you decide, the wheels or the handlebar?',
+            'A closer look at the stroller',
+            'Compare the folded stroller with the space in your trunk.' if has('folded|folding|collapsed')
+            else 'Check the stroller dimensions against your storage space.',
+            'Which stroller measurement would you like to see next?',
+            '整理推车收纳、车轮与把手问题。用实拍或官方尺寸回答，不推测安全性和适用年龄。'),
         'pet_trailer': (
             f'Is your {animal} coming too?',
             f'Picture the next bike ride with your {animal}. What would you check first, the entry height or the space inside?',

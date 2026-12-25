@@ -115,6 +115,18 @@ def _timeline(entries, images, model):
 
 
 def _assets(src,work,product,report):
+    style=report.get('style')
+    opener=report.get('opener')
+    if style is not None or opener is not None:
+        if (not isinstance(style,str) or style not in reels.STYLES or not isinstance(opener,dict)
+                or opener.get('style')!=style or
+                opener.get('background')!=('product' if style=='cover' else reels.ART_FILE)):
+            raise ValueError('原项目的开场创意无效。')
+        if style!='cover':
+            digest=opener.get('sha256')
+            if not isinstance(digest,str) or not re.fullmatch('[a-f0-9]{64}',digest):
+                raise ValueError('缺少开场插画校验信息。')
+            _image(src,work,reels.ART_FILE,digest)
     photos=product.get('images')
     if not isinstance(photos,list) or not 1<=len(photos)<=24:
         raise ValueError('原项目缺少完整的商品图清单。')
@@ -165,6 +177,10 @@ def run(source,destination,channel,tools,*,hook=None,cta=None,start_date=None):
             stem=movie[:-4]
             manifest=stem+'-shots.json'
             timelines[key]=_timeline(_json(src,manifest),images,report['model'])
+            style=report.get('style')
+            expected=reels.opening_spec(style,report['model'],key=='youtube') if style else None
+            if timelines[key][0].get('opener')!=expected:
+                raise ValueError('原项目的开场创意与分镜不一致。')
             if key!=channel or not (hook or cta):
                 for path in (movie,manifest,stem+'-check.jpg'):
                     _copy(src,work,path)
@@ -178,7 +194,8 @@ def run(source,destination,channel,tools,*,hook=None,cta=None,start_date=None):
             shots[-1].update(headline=cta,shot=cta,cta=cta)
         if hook or cta:
             print('2/3 只重剪 '+CLIPS[channel]+'，沿用原镜头和时长',flush=True)
-            reels.compose(ff,work,product,channel=='youtube',report['model'],trends,previous=shots)
+            reels.compose(ff,work,product,channel=='youtube',report['model'],trends,
+                          previous=shots,style=report.get('style'))
         else:
             print('2/3 只调整排期，两条视频保持原样',flush=True)
         print('3/3 同步发布稿、七天表和审片页',flush=True)

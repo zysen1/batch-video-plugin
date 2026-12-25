@@ -1,0 +1,96 @@
+.revisionForm .revisionSource,
+.revisionForm .revisionLabel,
+.revisionForm .revisionDates {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.revisionForm .revisionSource {
+  justify-content: flex-start;
+  font-size: 13px;
+  margin: -5px 0 15px;
+  color: #435954;
+}
+.revisionSource span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.revisionModes {
+  display: grid;
+  grid-template-columns: 0.9fr 1.5fr 0.9fr;
+  gap: 3px;
+  padding: 4px;
+  background: #f0f4f3;
+  border-radius: 12px;
+}
+.revisionModes button {
+  font-size: 13px;
+  min-height: 34px;
+  text-align: center;
+  border-radius: 9px;
+  color: #4c625c;
+}
+.revisionModes button[aria-pressed='true'] {
+  background: #fff;
+  color: var(--green);
+  font-weight: 630;
+  box-shadow: 0 1px 4px #164c4317;
+}
+.revisionForm .muted {
+  margin: 12px 0;
+}
+.revisionForm textarea {
+  min-height: 44px;
+  max-height: 110px;
+  field-sizing: content;
+}
+.revisionForm .revisionLabel small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.revisionForm .revisionLabel .overLimit {
+  color: #ad4629;
+}
+.revisionForm .revisionDates {
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: #526b65;
+  margin-top: -6px;
+}
+.revisionDates button,
+.revisionBrief summary {
+  color: var(--green);
+  font-weight: 540;
+  cursor: pointer;
+}
+.revisionBrief {
+  margin-top: 14px;
+  font-size: 13px;
+}
+.revisionBrief p {
+  margin-top: 7px;
+  font-size: 13px;
+  padding: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: 9px;
+  background: #f6f8f7;
+  user-select: text;
+}
+.revisionForm .actions {
+  margin-top: 12px;
+}
+@media (max-width: 395px) {
+  .revisionModes button {
+    font-size: 12px;
+  }
+  .revisionForm .actions {
+    flex-wrap: wrap;
+  }
+  .revisionForm .actions button {
+    flex-basis: 105px;
+    padding-inline: 6px;
+  }
+}
