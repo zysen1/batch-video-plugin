@@ -306,6 +306,78 @@ function Select({ val, update, options, label }) {
     </div>
   )
 }
+// The desktop sandbox can refuse MP4 playback despite supporting inline images.
+// Keep the normal player whenever possible, and switch only for this preview.
+function SamplePlayer() {
+  const player = useRef(null)
+  const [fallback, setFallback] = useState(false)
+  useEffect(() => {
+    if (fallback) return
+    const id = setTimeout(() => {
+      if (player.current && player.current.readyState < 2) setFallback(true)
+    }, 2500)
+    return () => clearTimeout(id)
+  }, [fallback])
+  if (fallback) return <SampleFrames />
+  return (
+    <video
+      ref={player}
+      aria-label="水壶样片"
+      muted
+      playsInline
+      autoPlay
+      loop
+      controls
+      src={media.sample}
+      onError={() => setFallback(true)}
+    />
+  )
+}
+
+// 48 frames from the same six-second cut, tiled in 6 columns at 8 fps.
+function SampleFrames() {
+  const [playing, setPlaying] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [frame, setFrame] = useState(0)
+  useEffect(() => {
+    if (!playing) return
+    const id = setInterval(() => setFrame((i) => (i + 1) % 48), 125)
+    return () => clearInterval(id)
+  }, [playing])
+  return (
+    <div className="sampleFrames" role="group" aria-label="水壶样片逐帧预览">
+      <div className="sampleFrame">
+        <div>
+          <img
+            src={media.sampleFrames}
+            draggable={false}
+            alt="水壶样片"
+            style={{ left: -(frame % 6) * 100 + '%', top: -Math.floor(frame / 6) * 100 + '%' }}
+          />
+        </div>
+      </div>
+      <div className="sampleControls">
+        <button aria-label={playing ? '暂停样片' : '播放样片'} onClick={() => setPlaying(!playing)}>
+          {playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
+        </button>
+        <input
+          type="range"
+          aria-label="样片进度"
+          min="0"
+          max="47"
+          step="1"
+          value={frame}
+          aria-valuetext={'第 ' + (frame + 1) + ' 帧，共 48 帧'}
+          onChange={(event) => {
+            setPlaying(false)
+            setFrame(event.target.valueAsNumber)
+          }}
+        />
+        <span>0:0{Math.floor(frame / 8)} / 0:06</span>
+      </div>
+    </div>
+  )
+}
+
 function Cut({ story, choose }) {
   const [at, seek] = useState(0),
     [playing, run] = useState(true)
@@ -1405,7 +1477,7 @@ function App() {
           )}
           {popup === 'sample' && (
             <div className="storyDialog sample">
-              <video aria-label="水壶样片" muted playsInline autoPlay loop controls src={media.sample} />
+              <SamplePlayer />
               <div>
                 <small className="minor">示例商品 · 9:16</small>
                 <h3>VELA 户外水壶</h3>

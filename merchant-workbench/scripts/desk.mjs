@@ -20,10 +20,13 @@ for (const key of ['cover', 'drift', 'dive', 'camp', 'splash', 'rocket', 'angle'
 }
 art.sample =
   'data:video/mp4;base64,' + (await readFile('public/renders/sample-silent.mp4')).toString('base64')
+art.sampleFrames =
+  'data:image/webp;base64,' + (await readFile('public/renders/sample-frames.webp')).toString('base64')
 const { outputFiles } = await build({
   entryPoints: ['src/Desk.jsx'],
   bundle: true,
   minify: true,
+  charset: 'utf8',
   target: ['chrome110', 'safari16'],
   write: false,
   legalComments: 'none',

@@ -1,5 +1,5 @@
 // Keep the startup page independent of the studio, Three.js and demo media.
-const studio = 'spotdesk-product-studio-462'
+const studio = 'spotdesk-product-studio-463'
 const markets = {
   US: '美国 · 美式英语',
   GB: '英国 · 英式英语',
@@ -152,7 +152,7 @@ function assertPlain(value) {
 
 function instructions(id, data, linked, market, channel) {
   const start =
-    '用技能 scripts/start.sh（Windows 用 start.ps1）在本机制作，参数为 --url 商品链接、--market ' +
+    '先用本版 scripts/start.sh（Windows 用 start.ps1）。未挂载就按工作台「制作组件恢复」校验同版副本继续，不重问链接，不搜索旧技能。参数 --url 商品链接、--market ' +
     market +
     '、--out 本会话全新目录。逐项安全传参，按技能清单校验组件，等待原进程完成。'
   switch (id) {

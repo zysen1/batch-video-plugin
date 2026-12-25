@@ -1,12 +1,12 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "spotdesk-marketing-462",
-  "version": "4.6.2",
+  "name": "spotdesk-marketing-463",
+  "version": "4.6.3",
   "description": "为跨境电商团队安排新品推广、商品素材、热点短片、广告预算与复盘、达人合作、买家沟通、店铺上新和复购。",
   "extensions": {
     "com.doubao": {
       "displayName": {
-        "zh": "跨境营销 · 灵感成片 4.6.2",
+        "zh": "跨境营销 · 灵感成片 4.6.3",
         "en": "Overseas Marketing for Online Stores"
       },
       "displayDescription": {

@@ -1077,6 +1077,7 @@ dialog.wide {
   margin: 6px 0 15px;
 }
 .sample video,
+.sampleFrames,
 .stage {
   width: 100%;
   display: block;
@@ -1085,6 +1086,57 @@ dialog.wide {
   border-radius: 15px;
   background: #061915;
   object-fit: contain;
+}
+.sampleFrames {
+  overflow: hidden;
+  color: white;
+}
+.sampleFrame {
+  position: relative;
+  height: calc(100% - 38px);
+  aspect-ratio: 9/16;
+  margin: auto;
+  overflow: hidden;
+}
+/* Hide the few blended pixels at the seams of adjacent WebP cells. */
+.sampleFrame > div {
+  position: absolute;
+  inset: -2.5%;
+}
+.sample:has(.sampleFrames) .minor::after {
+  content: ' · 逐帧预览';
+}
+.sampleFrame img {
+  position: absolute;
+  max-width: none;
+  width: 600%;
+  height: 800%;
+}
+.sampleControls {
+  display: flex;
+  align-items: center;
+  height: 38px;
+  padding-right: 12px;
+  gap: 5px;
+  font: 12px/1 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sampleControls button {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+}
+.sampleControls input {
+  flex: 1;
+  height: 28px;
+  cursor: pointer;
+  accent-color: #71e2c8;
+  background: transparent;
+}
+.sampleControls :focus-visible {
+  outline: 2px solid #71e2c8;
+  outline-offset: -2px;
 }
 .stage {
   position: relative;
@@ -1676,7 +1728,8 @@ dialog.wide {
     gap: 14px;
   }
   .stage,
-  .sample video {
+  .sample video,
+  .sampleFrames {
     max-height: 33dvh;
     margin: auto;
     object-fit: contain;

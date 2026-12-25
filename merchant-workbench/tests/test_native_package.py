@@ -129,3 +129,20 @@ class NativePackageTests(unittest.TestCase):
                 names=set(re.findall(r'spotdesk-product-studio(?:-\d+)?',self.archive.read(name).decode()))
                 self.assertFalse(names-{skill},name)
         self.assertIsNone(self.archive.testzip())
+
+    def test_approved_recovery_copy_matches_every_production_file(self):
+        import hashlib
+        ctx=self.config['additionalContext']
+        self.assertRegex(ctx,r'https://raw\.githubusercontent\.com/zysen1/batch-video-plugin/[0-9a-f]{40}/merchant-workbench/doubao/studio-runtime\.zip ')
+        path=self.root/'doubao'/'studio-runtime.zip'
+        self.assertIn(hashlib.sha256(path.read_bytes()).hexdigest(),ctx)
+        self.assertIn('权限拒绝',ctx)
+        key=self.actions[0]['action']['target']['name']
+        prefix='skills/'+key+'/'
+        files={name[len(prefix):]:self.archive.read(name) for name in self.archive.namelist() if name.startswith(prefix)}
+        files['SKILL.md']=files['SKILL.md'].replace(key.encode(), b'spotdesk-product-studio')
+        with ZipFile(path) as runtime:
+            self.assertEqual(len(files),len(runtime.namelist()))
+            self.assertEqual(set(files),set(runtime.namelist()))
+            for name,data in files.items():
+                self.assertEqual(runtime.read(name),data,name)
