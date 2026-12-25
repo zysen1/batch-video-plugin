@@ -42,7 +42,16 @@ import { flows, buildTask } from './deskFlows.js'
 import { readImage } from './domain.js'
 
 const media = __DESK_MEDIA__
-const host = connectHost().catch(() => null)
+if (window.parent !== window) document.documentElement.classList.add('inDoubao')
+// The desktop can mount the iframe before the host listener is ready.
+// Only repeat initialization. Business actions always require a user click.
+const host = connectHost().catch(async () => {
+  console.warn('工作台首次连接未完成，正在重新连接')
+  return connectHost().catch(() => {
+    console.error('工作台连接失败，请重新打开')
+    return null
+  })
+})
 const markets = {
   US: ['美国', 'America/New_York'],
   GB: ['英国', 'Europe/London'],
@@ -387,6 +396,22 @@ function getSaved() {
     return {}
   }
 }
+function mergeHistory(page, previous) {
+  if (!page) return null
+  // Keep one row per item across overlapping pages. Stop on a repeated cursor.
+  const rows = new Map((previous?.items || []).map((item) => [item.id, item]))
+  for (const item of page.items) {
+    const prior = rows.get(item.id)
+    if (!prior || (item.at || 0) > (prior.at || 0)) rows.set(item.id, item)
+  }
+  const seen = new Set(previous?.seen)
+  if (previous?.nextCursor) seen.add(previous.nextCursor)
+  return {
+    items: [...rows.values()].sort((a, b) => (b.at || 0) - (a.at || 0)),
+    nextCursor: seen.has(page.nextCursor) ? undefined : page.nextCursor,
+    seen,
+  }
+}
 function App() {
   const saved = useMemo(getSaved, [])
   const [page, show] = useState('home'),
@@ -394,8 +419,8 @@ function App() {
     [story, setStory] = useState(''),
     [filter, pick] = useState('全部')
   const [api, connect] = useState(null),
-    [projects, loadProjects] = useState(null),
-    [files, loadFiles] = useState(null),
+    [projectPage, loadProjects] = useState(null),
+    [mediaPage, loadFiles] = useState(null),
     [updating, busy] = useState(false)
   const [group, selectGroup] = useState('商品会话'),
     [query, search] = useState(''),
@@ -410,12 +435,15 @@ function App() {
     [copyBox, manual] = useState(''),
     [prepared, preview] = useState('')
   const [start, schedule] = useState(''),
-    [day, focus] = useState(0)
+    [day, focus] = useState(0),
+    [dayTask, setDayTask] = useState(null)
   const [date, shift] = useState(() => today(market))
   const [currentJob, job] = useState(0),
     [chosenRow, selectRow] = useState(null),
     [log, record] = useState([])
   const input = useRef(null),
+    firstEntry = useRef(false),
+    photoRequest = useRef(0),
     pid = useRef(0),
     lock = useRef(false),
     toastTimeout = useRef()
@@ -424,6 +452,8 @@ function App() {
   const days = start || date
   const current = cadence[day]
   const flow = flowBy(popup)
+  const projects = projectPage?.items
+  const activeHistory = group === '商品会话' ? projectPage : mediaPage
   const hosted = window.parent !== window
   const message = api?.capabilities?.message
   const ready = message && (!Object.keys(message).length || message.text) ? message : null
@@ -454,12 +484,29 @@ function App() {
           ['recent', loadProjects],
           ['artifacts', loadFiles],
         ].map(async ([key, load]) => {
-          const rows = await h[key]().catch(() => null)
-          if (pid.current === id) load(rows)
+          const result = await h.historyPage(key).catch(() => null)
+          if (pid.current === id) load(mergeHistory(result))
         }),
       )
     } catch {
       say('暂时连不上豆包，可以从左侧历史会话继续。')
+    } finally {
+      if (pid.current === id) busy(false)
+    }
+  }
+  async function moreHistory() {
+    if (updating || !api || !activeHistory?.nextCursor) return
+    const id = ++pid.current
+    const isProject = group === '商品会话'
+    busy(true)
+    try {
+      const next = await api.historyPage(isProject ? 'recent' : 'artifacts', activeHistory.nextCursor)
+      if (pid.current !== id) return
+      if (!next) throw Error('列表不可用')
+      const load = isProject ? loadProjects : loadFiles
+      load(mergeHistory(next, activeHistory))
+    } catch {
+      if (pid.current === id) say('暂时未读到更早的记录，请重试。')
     } finally {
       if (pid.current === id) busy(false)
     }
@@ -497,7 +544,9 @@ function App() {
   }, [market])
   function close() {
     if (lock.current) return
+    photoRequest.current++
     modal('')
+    setDayTask(null)
     alert('')
     manual('')
     preview('')
@@ -513,6 +562,40 @@ function App() {
     route(priority)
     if (Object.keys(extra).length) change((old) => ({ ...old, [id]: { ...old[id], ...extra } }))
     modal(id)
+  }
+  function invalidatePreview() {
+    alert('')
+    manual('')
+    preview('')
+  }
+  function updateProduct(value) {
+    if (value.trim() !== product.trim()) {
+      photoRequest.current++
+      // A first link can accompany a picture deliberately added in this form.
+      // Hidden drafts and pictures from a different product must never follow it.
+      const enteringFirstProduct =
+        flow &&
+        firstEntry.current &&
+        !!value.trim() &&
+        (!product.trim() || (value.startsWith(product) && value.length === product.length + 1))
+      if (!enteringFirstProduct || popup !== 'film') image(null)
+      change((old) => {
+        if (!flow) return {}
+        const draft = old[popup] || {}
+        if (enteringFirstProduct) return { [popup]: draft }
+        const keep = {}
+        for (const field of flow.fields) {
+          if (field.options || field.key === 'start') keep[field.key] = draft[field.key]
+        }
+        if (popup === 'film' && draft.style) {
+          keep.style = draft.style
+          keep.scene = stories.find((s) => s.id === draft.style)?.phrase
+        }
+        return { [popup]: keep }
+      })
+    }
+    write(value)
+    invalidatePreview()
   }
   function choose(s) {
     alert('')
@@ -570,29 +653,24 @@ function App() {
     manual('')
   }
   async function enter(item) {
-    try {
-      await item.open()
-    } catch {
-      say('未能打开原会话，请从豆包左侧历史会话进入。')
+    if (item.open) {
+      try {
+        await item.open()
+        return
+      } catch {
+        // The host can withdraw navigation support while this page is open.
+      }
     }
+    const title = item.type ? projects?.find((p) => p.id === item.conversationId)?.title : item.title
+    say(
+      title ? '请在豆包左侧「最近」查找“' + title.slice(0, 35) + '”' : '请在豆包左侧「最近」打开原商品会话。',
+    )
   }
   function phrase(id) {
-    const args = { product, market, channel, ...options[id] }
-    if (id === 'film' && photo) {
-      if (product.trim() && !/^https:\/\//i.test(product.trim()))
-        throw Error('请粘贴公开商品链接，或只用一张商品图。')
-      return (
-        (product.trim()
-          ? buildTask(id, args)
-          : '用本工作台的商品自动剪片技能处理随附的商品图。请交付 TikTok 和 YouTube Shorts 两版静音竖屏短片、首评和七天运营草稿。市场 ' +
-            market +
-            '。' +
-            (args.mode === '仅用实拍图' ? '仅用实拍图。' : '有独立轮廓时做外观示意，无法建模则说明。') +
-            (args.scene ? '创意参考 ' + JSON.stringify(args.scene) : '')) +
-        '\n附图是本次的商品参考，只用同款，不上传、不发布。'
-      )
-    }
-    return buildTask(id, args)
+    const task = buildTask(id, { product, market, channel, hasPhoto: !!photo, ...options[id] })
+    return dayTask
+      ? `运营日历 · 当地 ${dayTask.date} · ${dayTask.action}。${dayTask.detail}只做准备，不实际发布。\n${task}`
+      : task
   }
   function check() {
     try {
@@ -639,24 +717,28 @@ function App() {
   function startFilm() {
     if (!product.trim() && !photo) {
       input.current?.focus()
-      alert('请粘贴商品详情页链接，也可以从右侧添加商品图片。')
+      alert('请粘贴商品详情页链接。')
       return
     }
     launch('film', {}, '双平台')
   }
   async function addImage(f) {
     if (!f) return
+    const request = ++photoRequest.current
     try {
       const url = await readImage(f)
+      if (request !== photoRequest.current) return
       image({ url, name: f.name })
-      launch('film')
+      if (popup === 'film') invalidatePreview()
+      else launch('film')
     } catch (e) {
-      say(e.message)
+      if (request === photoRequest.current) say(e.message)
     }
   }
   function applyDay(i) {
-    const [c, , , id] = cadence[i]
+    const [c, action, detail, id] = cadence[i]
     launch(id, id === 'model' ? { output: '商品素材库' } : id === 'social' ? { format: '短视频配文' } : {}, c)
+    setDayTask({ date: plus(days, i), action, detail })
   }
   function nextWeek(n) {
     const d = plus(days, n * 7)
@@ -704,7 +786,7 @@ function App() {
       {msg}
     </div>
   ) : null
-  const fileList = group === '商品会话' ? projects : files
+  const fileList = activeHistory?.items
   const matches = (fileList || []).filter((x) => x.title.toLowerCase().includes(query.trim().toLowerCase()))
   const taskItem = (row, k) => (
     <div className="projectLine" key={row.id || k}>
@@ -729,8 +811,8 @@ function App() {
           </small>
         </span>
         <span className="recentEnd">
-          {row.type ? '回到原会话' : '继续'}
-          <ArrowUpRight size={16} />
+          {row.open ? (row.type ? '回到原会话' : '继续') : '查找会话'}
+          {row.open ? <ArrowUpRight size={16} /> : <Search size={16} />}
         </span>
       </button>
       {(!row.type || row.type === 'video') && (
@@ -805,10 +887,7 @@ function App() {
                     aria-label="商品链接"
                     ref={input}
                     value={product}
-                    onChange={(e) => {
-                      write(e.target.value)
-                      alert('')
-                    }}
+                    onChange={(e) => updateProduct(e.target.value)}
                   />
                   {product && (
                     <button
@@ -816,8 +895,7 @@ function App() {
                       className="icon"
                       aria-label="清空商品链接"
                       onClick={() => {
-                        write('')
-                        alert('')
+                        updateProduct('')
                         input.current.focus()
                       }}
                     >
@@ -898,24 +976,24 @@ function App() {
               </section>
             </div>
             <section className="continuation">
-              <div className="head">
-                <h2>最近项目</h2>
-                <More onClick={() => go('files')}>我的项目</More>
-              </div>
+              {!!projects?.length && (
+                <div className="head">
+                  <h2>最近项目</h2>
+                  <More onClick={() => go('files')}>我的项目</More>
+                </div>
+              )}
               <div className="panel">
                 {projects?.length ? (
-                  projects.slice(0, 3).map(taskItem)
+                  projects.slice(0, 2).map(taskItem)
                 ) : (
                   <div className="recentRow intro">
                     <span className="stamp">
                       <FolderClock />
                     </span>
                     <span className="recentLabel">
-                      <strong>{hosted ? '接着上次的商品做' : '在豆包里继续创作'}</strong>
+                      <strong>{hosted ? '接着上次的商品做' : '已有成片？'}</strong>
                       <small>
-                        {hosted
-                          ? '在原会话里改片、调排期，保留每一版成片。'
-                          : '将工作台导入豆包后，可在原会话查看成片与排期。'}
+                        {hosted ? '在原会话里改片、调排期，保留每一版成片。' : '回到豆包原会话改片或排期。'}
                       </small>
                     </span>
                     <More onClick={() => modal('resume')}>修改上一版</More>
@@ -966,7 +1044,7 @@ function App() {
                 <h1>运营日历</h1>
                 <p>{markets[market][0]}当地时间 · 七天建议，可按商品调整</p>
               </div>
-              <button className="solid" onClick={() => launch('plan', { start: days })}>
+              <button className="solid" onClick={() => launch('plan', { start: plus(days, day) })}>
                 <CalendarPlus size={17} />
                 生成商品排期
               </button>
@@ -1063,7 +1141,9 @@ function App() {
                   <FolderOpen size={29} />
                   <h3>
                     {query
-                      ? '没有匹配的结果'
+                      ? activeHistory?.nextCursor
+                        ? '已加载的记录中没有匹配项'
+                        : '没有匹配的结果'
                       : fileList
                         ? '还没有可显示的内容'
                         : hosted
@@ -1072,7 +1152,9 @@ function App() {
                   </h3>
                   <p>
                     {query
-                      ? '清除搜索词，查看完整列表。'
+                      ? activeHistory?.nextCursor
+                        ? '加载更多记录，继续按当前关键词查找。'
+                        : '清除搜索词，查看当前列表。'
                       : '项目和素材保存在原商品会话里，也可以从豆包左侧最近记录进入。'}
                   </p>
                   {query ? (
@@ -1088,6 +1170,12 @@ function App() {
                 </div>
               )}
             </div>
+            {activeHistory?.nextCursor && (
+              <button className="plain full historyMore" onClick={moreHistory} disabled={updating}>
+                <ChevronDown size={16} />
+                {updating ? '正在读取' : '加载更多'}
+              </button>
+            )}
             {!!log.length && (
               <div className="panel session">
                 <h3>本次已提交的任务</h3>
@@ -1131,10 +1219,12 @@ function App() {
         >
           {flow && (
             <>
-              <div className="introFlow">
-                <Badge id={flow.id} />
-                <span>{flow.desc}</span>
-              </div>
+              {(dayTask || popup !== 'film') && (
+                <div className={'introFlow' + (dayTask ? ' calendarIntro' : '')}>
+                  <Badge id={flow.id} />
+                  <span>{dayTask ? dayTask.date + ' · ' + dayTask.action : flow.desc}</span>
+                </div>
+              )}
               <div className="formFields">
                 <label>
                   商品{popup === 'film' ? '链接' : '名称或链接'}
@@ -1146,11 +1236,10 @@ function App() {
                         popup === 'film' ? '粘贴公开的 HTTPS 商品链接' : '输入商品名或公开商品链接'
                       }
                       value={product}
-                      onChange={(e) => {
-                        write(e.target.value)
-                        alert('')
-                        preview('')
+                      onFocus={() => {
+                        firstEntry.current = !product.trim()
                       }}
+                      onChange={(e) => updateProduct(e.target.value)}
                     />
                     {supportsPics && popup === 'film' && uploader}
                   </div>
@@ -1163,22 +1252,23 @@ function App() {
                       className="icon"
                       aria-label="移除商品图"
                       onClick={() => {
+                        photoRequest.current++
                         image(null)
-                        preview('')
+                        invalidatePreview()
                       }}
                     >
                       <X size={16} />
                     </button>
                   </div>
                 )}
-                <div className="columns">
+                <div className={'columns' + (popup === 'film' ? ' filmOptions' : '')}>
                   <label>
                     目标市场
                     <Select
                       val={market}
                       update={(v) => {
                         changeMarket(v)
-                        preview('')
+                        invalidatePreview()
                       }}
                       options={Object.entries(markets).map(([k, v]) => [k, v[0]])}
                       label="制作市场"
@@ -1196,44 +1286,68 @@ function App() {
                           val={channel}
                           update={(v) => {
                             route(v)
-                            preview('')
+                            invalidatePreview()
                           }}
                           options={channels}
                           label="目标平台"
                         />
                       </label>
                     )}
+                  {popup === 'film' && (
+                    <label>
+                      制作方式
+                      <Select
+                        label="制作方式"
+                        val={options.film?.mode || flow.fields[1].options[0]}
+                        update={(v) => writeOpt('mode', v)}
+                        options={flow.fields[1].options}
+                      />
+                    </label>
+                  )}
                 </div>
                 {popup === 'film' && (!photo || product.trim()) && (
                   <OpenerPicker selected={options.film?.style} update={applyOpener} />
                 )}
-                {flow.fields.map((f) => {
-                  const val = options[popup]?.[f.key] || f.options?.[0] || ''
-                  const props = {
-                    value: val,
-                    placeholder: f.placeholder,
-                    'aria-label': f.label,
-                    onChange: (e) => writeOpt(f.key, e.target.value),
-                  }
-                  return (
-                    <label key={f.key}>
-                      {f.label}
-                      {!f.options && <small>选填</small>}
-                      {f.options ? (
-                        <Select
-                          label={f.label}
-                          val={val}
-                          update={(v) => writeOpt(f.key, v)}
-                          options={f.options}
-                        />
-                      ) : f.multiline ? (
-                        <textarea rows={3} {...props} />
-                      ) : (
-                        <input type={f.key === 'start' ? 'date' : 'text'} {...props} />
-                      )}
-                    </label>
-                  )
-                })}
+                {popup === 'film' && (
+                  <label>
+                    创意方向<small>选填</small>
+                    <input
+                      type="text"
+                      aria-label="创意方向"
+                      placeholder={flow.fields[0].placeholder}
+                      value={options.film?.scene || ''}
+                      onChange={(e) => writeOpt('scene', e.target.value)}
+                    />
+                  </label>
+                )}
+                {popup !== 'film' &&
+                  flow.fields.map((f) => {
+                    const val = options[popup]?.[f.key] || f.options?.[0] || ''
+                    const props = {
+                      value: val,
+                      placeholder: f.placeholder,
+                      'aria-label': f.label,
+                      onChange: (e) => writeOpt(f.key, e.target.value),
+                    }
+                    return (
+                      <label key={f.key}>
+                        {f.label}
+                        {!f.options && <small>选填</small>}
+                        {f.options ? (
+                          <Select
+                            label={f.label}
+                            val={val}
+                            update={(v) => writeOpt(f.key, v)}
+                            options={f.options}
+                          />
+                        ) : f.multiline ? (
+                          <textarea rows={3} {...props} />
+                        ) : (
+                          <input type={f.key === 'start' ? 'date' : 'text'} {...props} />
+                        )}
+                      </label>
+                    )
+                  })}
               </div>
               <p className="muted">
                 {popup === 'film'
@@ -1352,10 +1466,11 @@ function App() {
           {popup === 'repeat' && (
             <ReviseForm
               initial={currentJob}
+              initialDate={page === 'week' && currentJob === 2 ? plus(days, day) : ''}
               copy={copy}
-              findProject={() => go('files')}
+              findProject={() => (chosenRow ? enter(chosenRow) : go('files'))}
               original={chosenRow}
-              openOriginal={() => enter(chosenRow)}
+              openOriginal={chosenRow?.open ? () => enter(chosenRow) : undefined}
               onChange={() => manual('')}
             />
           )}

@@ -18,7 +18,7 @@ const policy = [
   "connect-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
-  'script-src ' + app,
+  "script-src 'unsafe-inline'",
   "style-src 'unsafe-inline'",
   'img-src data: blob:',
   'media-src data: blob:',
@@ -89,7 +89,6 @@ const assets = new Map([
   ],
   [parent + '/host.js', ['text/javascript', host.outputFiles[0].contents]],
   [app + '/index.html', ['text/html; charset=utf-8', readFileSync(resolve(desk, 'index.html'))]],
-  [app + '/desk.js', ['text/javascript', readFileSync(resolve(desk, 'desk.js'))]],
 ])
 const executable = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const browser = await chromium.launch({
@@ -237,14 +236,38 @@ async function explore(frame) {
   assert.equal(await dialog.getByLabel('创意方向').inputValue(), '')
   await close()
   await navigate('灵感库')
+  await page.setViewportSize({ width: 320, height: 600 })
+  assert.ok(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+  await page.setViewportSize({ width: 1220, height: 810 })
   await button(frame, '数码配件').click()
   await button(frame, '预览精准着陆').click()
   await button(dialog, '用这个创意').waitFor()
   await close()
   await navigate('运营日历')
   await button(frame, '下一周').click()
+  const detail = frame.locator('.dayDetail')
+  let selected
+  for (let i = 0; i < 7; i++) {
+    await frame.locator('.weekList .line').nth(i).click()
+    selected = (await detail.locator('.minor').innerText()).slice(0, 10)
+    const action = await detail.locator('h2').innerText()
+    await detail.locator('.solid').click()
+    await button(dialog, '复制任务').click()
+    const task = await dialog.locator('.copyReady textarea').first().inputValue()
+    assert.ok(task.includes(selected) && task.includes(action), action + ' 未带入日期或任务')
+    await close()
+  }
   await button(frame, '生成商品排期').click()
-  assert.match(await dialog.locator('input[type=date]').inputValue(), /^\d{4}-\d\d-\d\d$/)
+  assert.equal(await dialog.locator('input[type=date]').inputValue(), selected)
+  await close()
+  await button(frame, '沿用成片排期').click()
+  await button(dialog, '接着排七天').click()
+  assert.equal(await dialog.getByLabel('七天排期首日').inputValue(), selected)
+  await close()
+  await navigate('创作台')
+  await button(frame, '广告创意').click()
+  await button(dialog, '复制任务').click()
+  assert.doesNotMatch(await dialog.locator('.copyReady textarea').first().inputValue(), /运营日历 · 当地/)
   await close()
   await navigate('我的项目')
   await button(frame, '改片与排期 咖啡器具测试项目').click()
@@ -278,8 +301,70 @@ async function explore(frame) {
   assert.ok((await events('conversations')).length)
   assert.deepEqual(await events('message'), [])
 }
+async function switchProduct(frame) {
+  const input = frame.getByLabel('商品链接', { exact: true })
+  const dialog = frame.getByRole('dialog')
+  await input.fill(testProduct)
+  await button(frame, '数据复盘').click()
+  await dialog.getByLabel('汇总数据').fill('访问 7986 次')
+  await button(dialog, '关闭').click()
+  await button(frame, '开始制作').click()
+  await dialog.getByLabel('目标平台').selectOption('YouTube Shorts')
+  await dialog.locator('input[type=file]').setInputFiles(resolve(dir, '../data/thumbnails/hero.png'))
+  await dialog.locator('.pic').waitFor()
+  assert.equal(await dialog.getByLabel('目标平台').inputValue(), 'YouTube Shorts')
+  await button(dialog, '关闭').click()
+  await button(frame, '清空商品链接').click()
+  const other = 'https://shop.example.org/products/other?variant=8'
+  await input.fill(other)
+  await button(frame, '数据复盘').click()
+  assert.equal(await dialog.getByLabel('汇总数据').inputValue(), '')
+  await button(dialog, '关闭').click()
+  await button(frame, '开始制作').click()
+  assert.equal(await dialog.locator('.pic').count(), 0)
+  await button(dialog, '发给豆包').click()
+  await frame
+    .getByText(/任务已交给豆包/)
+    .first()
+    .waitFor()
+  assert.deepEqual((await events('message'))[0].content, [
+    { type: 'text', text: buildTask('film', { product: other }) },
+  ])
+}
+async function sendPhoto(frame) {
+  const dialog = frame.getByRole('dialog')
+  await frame.locator('.hero input[type=file]').setInputFiles(resolve(dir, '../data/thumbnails/hero.png'))
+  await dialog.locator('.pic').waitFor()
+  await dialog.getByLabel('目标平台').selectOption('YouTube Shorts')
+  const scene = dialog.getByLabel('创意方向')
+  await scene.fill('x'.repeat(241))
+  await button(dialog, '发给豆包').click()
+  assert.match(await dialog.getByRole('alert').innerText(), /240/)
+  assert.deepEqual(await events('message'), [])
+  await scene.fill('缓慢推进')
+  const link = dialog.getByLabel('本次商品')
+  await link.pressSequentially(testProduct)
+  assert.equal(await dialog.locator('.pic').count(), 1)
+  assert.equal(await scene.inputValue(), '缓慢推进')
+  await link.fill('https://shop.example.org/products/another')
+  assert.equal(await dialog.locator('.pic').count(), 0)
+  assert.equal(await scene.inputValue(), '')
+  await link.fill('')
+  await dialog.locator('input[type=file]').setInputFiles(resolve(dir, '../data/thumbnails/hero.png'))
+  await dialog.locator('.pic').waitFor()
+  await button(dialog, '发给豆包').click()
+  await frame
+    .getByText(/任务已交给豆包/)
+    .first()
+    .waitFor()
+  const [text, image] = (await events('message'))[0].content
+  assert.match(text.text, /优先预览 YouTube Shorts/)
+  assert.equal(image.type, 'image')
+}
 try {
   await explore(await start('explore'))
+  await switchProduct(await start('submitted'))
+  await sendPhoto(await start('submitted'))
   const styled = await start('submitted')
   await styled.getByLabel('商品链接', { exact: true }).fill(testProduct)
   await button(styled, '预览飞车破空').click()

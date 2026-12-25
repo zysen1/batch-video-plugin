@@ -209,6 +209,52 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             catalog.gallery(render(product), url + '?variant=11')
 
+    def test_store_routes_only_expand_verified_child_and_preserve_model_reference(self):
+        cdn = 'https://cdn.shopify.com/s/files/1/1111/2222/files/'
+        hero = cdn + 'aluminum.jpg'
+        markup = {'@type': 'Product', 'name': 'Travel Tripod', 'sku': 'AL', 'image': [hero]}
+        selected = {'id': 'v1', 'sku': 'AL', 'product': {'id': 'p1'}, 'image': {'url': hero},
+                    'selectedOptions': [{'name': 'Tripod Type', 'value': 'Aluminum'}]}
+        def image(src, alt=''):
+            return {'mediaContentType': 'IMAGE', 'image': {'url': src, 'altText': alt}}
+        media = [
+            image(cdn + 'folded.jpg', 'Travel Tripod folded'), image(hero, 'Full product'),
+            image(cdn + 'close.jpg', 'Bag hanging from the hook'),
+            image(cdn + 'usage.jpg', 'Taking photos at the beach'),
+            image(cdn + 'kit.jpg', 'Optional kit'), image(cdn + 'extra.jpg', 'Related items'),
+            image(cdn.replace('2222', '3333') + 'other.jpg'), image('https://example.org/a.png'),
+            image(hero), dict(image(cdn + 'poster.jpg'), mediaContentType='VIDEO')]
+        child = {'id': 'p1', 'variants': {'nodes': [dict(selected)]}, 'media': {'nodes': media}}
+        sibling = {'id': 'p2', 'media': {'nodes': [image(cdn + 'carbon.jpg')]}}
+        root = {'handle': 'test-product', 'title': 'Travel Tripod',
+                'childProducts': {'references': {'nodes': [sibling, child]}}}
+        route = {'rootProduct': root, 'selectedVariant': selected, 'handle': 'test-product'}
+
+        def render():
+            state = {'state': {'loaderData': {'routes/products': route}}}
+            html = ('<script type="application/ld+json">' + json.dumps(markup) + '</script>'
+                    '<script>window.__remixContext = ' + json.dumps(state) + '; otherCode();</script>'
+                    '<div class="feature-card"><img src="/carbon.png" alt="Travel Tripod Carbon"></div>')
+            return parse(html)
+
+        page = render()
+        _, _, rows = catalog.gallery(page, BASE + '?Tripod+Type=Aluminum')
+        self.assertEqual(page.attributes['item_no'], 'AL')
+        self.assertEqual([src for src, _ in rows],
+                         [hero, cdn + 'folded.jpg', cdn + 'close.jpg', cdn + 'usage.jpg'])
+        self.assertEqual([catalog.role(*row) for row in rows], ['product', 'product', 'detail', 'scene'])
+        for suffix in ('?Tripod+Type=Carbon+Fiber', '?Tripod+Type=Aluminum&tripod+type=Carbon', '?Tripod+Type='):
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                catalog.gallery(page, BASE, requested_url=BASE + suffix)
+        for obj, key, replacement in (
+                (selected, 'sku', 'CF'), (selected, 'image', {'url': cdn + 'carbon.jpg'}),
+                (child['variants'], 'nodes', [selected, {'id': 'v2', 'sku': 'CF'}]),
+                (child['variants'], 'nodes', [dict(selected, id='v2')]),
+                (child['media'], 'nodes', [image(cdn + 'carbon.jpg')]),
+                (root, 'title', 'Other product')):
+            with self.subTest(key=key), patch.dict(obj, {key: replacement}):
+                self.assertEqual(catalog.gallery(render(), BASE)[2], [(hero, '')])
+
     def test_shopify_cdn_is_scoped_to_one_merchant_and_rechecked_on_redirect(self):
         first = 'https://cdn.shopify.com/s/files/1/1111/2222/products/front.jpg?v=3'
         second = first.replace('/2222/', '/3333/')

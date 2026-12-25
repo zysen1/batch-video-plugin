@@ -34,9 +34,45 @@ function artifactType(item) {
 
 const newestFirst = (a, b) => (b.at || 0) - (a.at || 0)
 
+// Keep the opaque cursor tied to its own list and filter. Preserve titles
+// even if this client can list conversations but cannot open their links.
+async function historyPage(sdk, kind, cursor, conversationId) {
+  const bench = sdk.workbench
+  const isMedia = kind === 'artifacts'
+  const method = isMedia ? 'listArtifacts' : 'listConversations'
+  if (!bench?.[method]) return null
+  const params = { limit: isMedia ? 24 : 12 }
+  if (cursor) params.cursor = cursor
+  if (isMedia && conversationId != null) {
+    if (typeof conversationId !== 'string' || !conversationId.trim()) return { items: [] }
+    params.session_id = conversationId
+  }
+  const { items, nextCursor } = await bench[method](params, { timeout: 9000 })
+  const rows = []
+  for (const item of items) {
+    const source = isMedia ? item.sourceConversation : item
+    if (!source || (isMedia && item.state && item.state !== 'active')) continue
+    if (params.session_id && source.conversationId !== params.session_id) continue
+    const row = {
+      id: isMedia ? item.artifactId : item.conversationId,
+      title: isMedia ? item.name?.trim() || '未命名素材' : item.title?.trim() || '未命名营销任务',
+      at: item.updatedAt || item.createdAt,
+      open: conversationOpener(sdk, source),
+    }
+    if (isMedia) {
+      row.type = artifactType(item)
+      row.conversationId = source.conversationId
+    } else {
+      row.busy = item.status === 'in_progress'
+    }
+    rows.push(row)
+  }
+  return { items: rows.sort(newestFirst), nextCursor }
+}
+
 async function start() {
   const app = new App(
-    { name: 'spotdesk-marketing', version: '4.6.1' },
+    { name: 'spotdesk-marketing', version: '4.6.2' },
     { availableDisplayModes: ['fullscreen'] },
     { autoResize: false },
   )
@@ -44,7 +80,8 @@ async function start() {
   app.onhostcontextchanged = report
   // The SDK defaults to PostMessageTransport(window.parent, window.parent).
   // This checks event.source even in the host's opaque-origin sandbox.
-  await app.connect(undefined, { timeout: 15000 })
+  console.info('工作台开始连接')
+  await app.connect(undefined, { timeout: 2400 })
   const caps = app.getHostCapabilities() || {}
   report(app.getHostContext())
   console.info('工作台宿主握手完成')
@@ -57,51 +94,13 @@ async function start() {
         throw Error('未连接企业项目库')
       return sdk.workbench.callServerTool({ server: 'projects', name, arguments: args }, { timeout: 18000 })
     },
+    historyPage: (kind, cursor) => historyPage(sdk, kind, cursor),
+    // Existing studio consumers use the array API.
     async recent() {
-      const bench = sdk.workbench
-      if (!bench?.listConversations) return null
-      const result = await bench.listConversations({ limit: 12 }, { timeout: 9000 })
-      const items = []
-      for (const item of result.items) {
-        const open = conversationOpener(sdk, item)
-        if (!open) continue
-        items.push({
-          id: item.conversationId,
-          title: item.title?.trim() || '未命名营销任务',
-          at: item.updatedAt || item.createdAt,
-          busy: item.status === 'in_progress',
-          open,
-        })
-      }
-      return items.sort(newestFirst)
+      return (await historyPage(sdk, 'recent'))?.items ?? null
     },
     async artifacts(conversationId) {
-      const bench = sdk.workbench
-      if (!bench?.listArtifacts) return null
-      const params = { limit: 24 }
-      if (conversationId != null) {
-        if (typeof conversationId !== 'string' || !conversationId.trim()) return []
-        params.session_id = conversationId
-      }
-      const result = await bench.listArtifacts(params, { timeout: 9000 })
-      const items = []
-      for (const item of result.items) {
-        const source = item.sourceConversation
-        if (!source || (item.state && item.state !== 'active')) continue
-        if (params.session_id && source.conversationId !== params.session_id) continue
-        // The SDK reserves artifactSchema for future direct artifact navigation.
-        const open = conversationOpener(sdk, source)
-        if (!open) continue
-        items.push({
-          id: item.artifactId,
-          title: item.name?.trim() || '未命名素材',
-          at: item.updatedAt || item.createdAt,
-          type: artifactType(item),
-          conversationId: source.conversationId,
-          open,
-        })
-      }
-      return items.sort(newestFirst)
+      return (await historyPage(sdk, 'artifacts', undefined, conversationId))?.items ?? null
     },
     async watch(visit) {
       if (sdk.pageVisibility?.isSupported()) return sdk.pageVisibility.onPageVisit(visit)
@@ -144,7 +143,10 @@ async function start() {
       const status = result?._meta?.['doubao/message']?.status
       if (result?.isError || status === 'cancelled') throw new Error('豆包取消或拒绝了本次任务。')
       if (status === 'drafted') throw new Error('已填入豆包草稿，请在输入框中确认发送。')
-      return { status: status || 'accepted' }
+      // A standard MCP Apps acknowledgement may be empty. Only the explicit
+      // Doubao submitted receipt proves that the input layer sent our task.
+      if (status !== 'submitted') throw new Error('豆包没有返回提交状态，请先查看会话和草稿，避免重复发送。')
+      return { status }
     },
     async open(url) {
       if (!caps.openLinks) throw new Error('当前宿主不支持打开链接。')

@@ -12,10 +12,18 @@ const lines = [
   ['cta', '收尾字幕', 'Which one would you try?'],
 ]
 
-export function ReviseForm({ initial = 0, copy, findProject, original, openOriginal, onChange }) {
+export function ReviseForm({
+  initial = 0,
+  initialDate = '',
+  copy,
+  findProject,
+  original,
+  openOriginal,
+  onChange,
+}) {
   const [channel, setChannel] = useState(modes[initial]?.[0] || 'tiktok')
   const [drafts, setDrafts] = useState({})
-  const [startDate, setDate] = useState('')
+  const [startDate, setDate] = useState(initialDate)
   const [state, setState] = useState('')
   const editing = channel !== 'calendar'
   const draft = drafts[channel] || {}

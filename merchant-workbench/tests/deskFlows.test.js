@@ -14,7 +14,7 @@ test('eight short forms map to shipped skills and work without extra fields', ()
     assert(flow.title && flow.desc && flow.skill)
     assert(flow.fields.length <= 3)
     assert.equal(new Set(flow.fields.map((x) => x.key)).size, flow.fields.length)
-    const folder = flow.skill.replace(/-461$/, '')
+    const folder = flow.skill.replace(/-462$/, '')
     assert(
       existsSync(new URL('../doubao/merchant-workbench/skills/' + folder + '/SKILL.md', import.meta.url)),
     )
@@ -37,7 +37,7 @@ test('eight short forms map to shipped skills and work without extra fields', ()
 test('single link defaults to full local dual video production with the current studio', () => {
   const job = buildTask('film', { product: ' ' + product + ' ' })
   for (const part of [
-    'spotdesk-product-studio-461',
+    'spotdesk-product-studio-462',
     '--url',
     '--market US',
     '--out',
@@ -76,6 +76,29 @@ test('production mode and scene reflect explicit choices, with no unsupported ef
     assert(task.includes(part))
   assert(!task.includes('用 Blender'))
   assert(!buildTask('film', { product }).includes('飞车破幕'))
+})
+
+test('a standalone photo keeps the language, preview channel and validated options without inventing a URL', () => {
+  const args = {
+    product: '',
+    hasPhoto: true,
+    market: 'JP',
+    mode: '仅用实拍图',
+    channel: 'YouTube Shorts',
+    scene: '缓慢推进',
+    style: 'dive',
+  }
+  const task = buildTask('film', args)
+  assert.match(task, /优先预览 YouTube Shorts/)
+  assert.match(task, /日语/)
+  assert.match(task, /缓慢推进/)
+  assert.match(task, /仅用实拍图，不建模/)
+  assert.doesNotMatch(task, /--url|--style|--photos-only|商品名称 ""/)
+  assert.throws(() => buildTask('film', { ...args, scene: 'x'.repeat(241) }), /240/)
+  assert.throws(() => buildTask('film', { ...args, scene: '密码：secret' }), /凭证/)
+  assert.throws(() => buildTask('film', { ...args, product: 'http://shop.example.org/' }), /公开/)
+  assert.throws(() => buildTask('model', args), /请先/)
+  assert.match(buildTask('film', { ...args, product }), /--style dive/)
 })
 
 test('a selected opening becomes an explicit, bounded command option only on a link film', () => {

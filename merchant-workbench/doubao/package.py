@@ -20,7 +20,7 @@ WEB = MANIFEST.parent / 'web'
 ICON = Path('com.doubao/assets/icon.png')
 SKILLS = BENCH / 'skills'
 DESK = ROOT / 'desk-build'
-DESK_BUDGET = 1_600_000
+DESK_BUDGET = 1_300_000
 DESK_LIMIT = 3
 
 
@@ -130,15 +130,21 @@ def frontend(folder):
                      u.path!=src or '..' in Path(src).parts),
                 f'首页须使用干净的相对路径 {src}')
         require(WEB / src in web, f'HTML 引用缺失 {src}')
-    require(parser.scripts in (['./desk.js'], ['desk.js']), '首页须直接加载唯一脚本 desk.js')
-    require(b'ui/initialize' in web[WEB/'desk.js'], 'desk.js 缺少 MCP Apps 初始化协议')
+    if parser.scripts:
+        require(parser.scripts in (['./desk.js'], ['desk.js']), '首页须直接加载唯一脚本 desk.js')
+        js = web[WEB/'desk.js']
+    else:
+        require(len(web) == 1, '内联首页不得依赖外部文件')
+        js = b''.join(re.findall(rb'<script>(.*?)</script>', web[WEB/'index.html'], re.S | re.I))
+    require(b'ui/initialize' in js and (parser.scripts or b'ui/notifications/initialized' in js),
+            '首页缺少 MCP Apps 初始化协议')
     return web
 
 
 # Doubao caches same-name skills across workbenches. Version the installed
 # studio identifier while keeping the source folder stable for maintainers.
 STUDIO = 'spotdesk-product-studio'
-STUDIO_INSTALL = STUDIO + '-461'
+STUDIO_INSTALL = STUDIO + '-462'
 
 def studio_names(data):
     return data.replace(STUDIO.encode(), STUDIO_INSTALL.encode())

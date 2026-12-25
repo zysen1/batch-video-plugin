@@ -90,13 +90,14 @@ class NativePackageTests(unittest.TestCase):
         self.assertFalse(target['html'].get('startupCalls'))
         prefix='com.doubao/workbench/web/'
         files={n[len(prefix):]:self.archive.read(n) for n in self.archive.namelist() if n.startswith(prefix)}
-        self.assertLessEqual(len(files),3)
-        self.assertLessEqual(sum(map(len,files.values())),1_600_000)
-        self.assertIn(b'ui/initialize',files['desk.js'])
+        self.assertEqual(set(files),{'index.html'})
+        self.assertLessEqual(sum(map(len,files.values())),1_300_000)
+        self.assertIn(b'ui/initialize',files['index.html'])
+        self.assertIn(b'ui/notifications/initialized',files['index.html'])
         parser=package.Resources()
         parser.feed(files['index.html'].decode('utf-8'))
         parser.close()
-        self.assertEqual([Path(p).as_posix() for p in parser.scripts],['desk.js'])
+        self.assertEqual(parser.scripts,[])
         for path in parser.paths:
             self.assertIn(Path(path).as_posix(),files)
         self.assertLess(len(self.archive.read('com.doubao/workbench/manifest.json')),65536)

@@ -1,7 +1,7 @@
 // The desktop host signs relative HTML resources. Keep one synchronous entry
 // with no dynamic imports, runtime fetches, font dependencies or model decoders.
 import { build, transform } from 'esbuild'
-import { readFile, writeFile, mkdir } from 'node:fs/promises'
+import { readFile, writeFile, mkdir, rm } from 'node:fs/promises'
 import sharp from 'sharp'
 const out = 'desk-build/'
 await Promise.all([mkdir(out, { recursive: true }), mkdir('交付', { recursive: true })])
@@ -11,10 +11,10 @@ for (const key of ['cover', 'drift', 'dive', 'camp', 'splash', 'rocket', 'angle'
   const img = sharp(product ? 'data/thumbnails/' + key + '.png' : 'public/art/' + key + '.jpg')
   const compressed = await img
     .resize({
-      width: key === 'cover' ? 1560 : product ? 360 : 640,
+      width: key === 'cover' ? 1240 : product ? 290 : 460,
       withoutEnlargement: true,
     })
-    .webp({ quality: key === 'cover' ? 84 : 81 })
+    .webp({ quality: key === 'cover' ? 76 : 70 })
     .toBuffer()
   art[key] = 'data:image/webp;base64,' + compressed.toString('base64')
 }
@@ -45,11 +45,10 @@ const header =
   css +
   '</style></head><body><div id="desk"><main class="boot"><strong>跨境营销</strong><p>在豆包输入框发送一条商品链接，即可制作 TikTok 和 YouTube Shorts 短片。</p></main></div>'
 const tail = '</body></html>'
-const html = header + '<script src="./desk.js"></script>' + tail
+// Bundle the script directly so first paint and initialization need no
+// separately signed CDN asset. The preview and imported homepage are identical.
+const html = header + '<script>' + js.replace(/<\/script/gi, '<\\/script') + '</script>' + tail
+await rm(out + 'desk.js', { force: true })
 await writeFile(out + 'index.html', html)
-await writeFile(out + 'desk.js', js)
-await writeFile(
-  '交付/跨境营销·创作台.html',
-  header + '<script>' + js.replace(/<\/script/gi, '<\\/script') + '</script>' + tail,
-)
-console.log('Desktop workbench · 2 files ·', Buffer.byteLength(html + js), 'bytes')
+await writeFile('交付/跨境营销·创作台.html', html)
+console.log('Desktop workbench · single HTML ·', Buffer.byteLength(html), 'bytes')

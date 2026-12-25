@@ -230,6 +230,7 @@ class ProductPage(HTMLParser):
     def __init__(self):
         super().__init__()
         self.stack, self.items, self.images, self.features = [], [], [], []
+        self.store_routes = []
         self.products, self.og, self.attributes = [], [], {}
         self.meta, self.heading, self.schema = {}, '', None
 
@@ -292,6 +293,21 @@ class ProductPage(HTMLParser):
     def handle_data(self, text):
         if self.schema is not None:
             self.schema += text
+        elif self.stack and self.stack[-1][0] == 'script':
+            # Some server-rendered stores embed the selected child gallery in
+            # the public product page. Parse the JSON literal only, never JS.
+            start = re.match(r'\s*window\.__remixContext\s*=\s*(?=\{)', text)
+            if start:
+                try:
+                    state, end = json.JSONDecoder().raw_decode(text, start.end())
+                    suffix = text[end:].lstrip()
+                    if not suffix or suffix.startswith(';'):
+                        loaders = state['state']['loaderData']
+                        if isinstance(loaders, dict):
+                            self.store_routes.extend(route for route in loaders.values()
+                                                     if isinstance(route, dict) and 'selectedVariant' in route)
+                except (ValueError, TypeError, KeyError, RecursionError):
+                    pass
         elif any(t == 'h1' for t, _ in self.stack[-4:]) and len(self.heading) < 220:
             self.heading += text
 
@@ -462,7 +478,81 @@ def same_item(name, size, alt, variant_colors=(), color=''):
     return True
 
 
-def gallery(page, url):
+def check_store_options(route, url):
+    """Custom Shopify option names, such as 'Tripod Type', may be lost in redirects."""
+    selected = route.get('selectedVariant')
+    if not isinstance(selected, dict):
+        return
+    options = {clean(o.get('name')).casefold(): clean(o.get('value')).casefold()
+               for o in records(selected.get('selectedOptions')) if clean(o.get('name'))}
+    seen = set()
+    for key, values in parse_qs(urlsplit(url).query, keep_blank_values=True, max_num_fields=50).items():
+        key = key.casefold()
+        if key in options:
+            if (key in seen or not options[key] or len(values) != 1
+                    or values[0].strip().casefold() != options[key]):
+                raise ValueError('商品页未确认链接中的选项，请核对款式。')
+            seen.add(key)
+
+
+def selected_store_gallery(routes, url, markup, hero, requested_url=None):
+    """Expand a single JSON-LD image only with its verified one-variant gallery."""
+    handle = unquote(urlsplit(url).path).rstrip('/').rsplit('/', 1)[-1]
+    matches = [r for r in routes if r.get('handle') == handle]
+    sku = clean(markup.get('sku'))
+    if not handle or not sku or len(matches) != 1:
+        return []
+    route = matches[0]
+    check_store_options(route, requested_url or url)
+    if requested_url and requested_url != url:
+        check_store_options(route, url)
+    try:
+        root, current = route['rootProduct'], route['selectedVariant']
+        if (root['handle'] != handle or clean(root['title']) != clean(markup.get('name'))
+                or current['sku'] != sku or not current['id'] or not current['product']['id']):
+            return []
+        anchor = urljoin(url, hero)
+        store = image_store(check_url(anchor, {SHOPIFY}))
+        if not store or current['image']['url'] != anchor:
+            return []
+        children = root['childProducts']['references']['nodes']
+        choices = [p for p in children if p['id'] == current['product']['id']]
+        if len(choices) != 1:
+            return []
+        child = choices[0]
+        variants = child['variants']
+        # A child with several SKUs can contain photos of other choices.
+        if len(variants['nodes']) != 1 or variants.get('pageInfo', {}).get('hasNextPage'):
+            return []
+        selected = variants['nodes'][0]
+        if (selected['id'] != current['id'] or selected['sku'] != sku
+                or selected.get('image') and selected['image'].get('url') != anchor):
+            return []
+        media = child['media']['nodes']
+        if not isinstance(media, list) or len(media) > 500:
+            return []
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return []
+    rows = {}
+    for item in records(media):
+        image = item.get('image')
+        if item.get('mediaContentType') != 'IMAGE' or not isinstance(image, dict):
+            continue
+        src = image.get('url')
+        try:
+            if image_store(check_url(src, {SHOPIFY})) != store:
+                continue
+        except ValueError:
+            continue
+        alt = clean(image.get('altText') or item.get('alt'))
+        if not EXCLUDE.search(alt):
+            rows.setdefault(src, alt)
+    if anchor not in rows:
+        return []
+    return [(anchor, rows.pop(anchor)), *rows.items()]
+
+
+def gallery(page, url, *, requested_url=None):
     heading = clean(page.heading)
     markup = selected_product(page.items, url, heading)
     shop = selected_product(page.products, url, heading)
@@ -483,6 +573,10 @@ def gallery(page, url):
     groups = list(media_rows(product.get('images') or product.get('image') or product.get('media')))
     primary = list(media_rows(product.get('featured_image')))
     rows = primary + groups
+    child_gallery = bool(page.store_routes and not shop and not variants and len(rows) == 1)
+    if child_gallery:
+        # Even on a partial response do not mix generic feature cards into a variant gallery.
+        rows = selected_store_gallery(page.store_routes, url, markup, rows[0][0], requested_url) or rows
     if not rows and not variants:
         if (page.meta.get('og:type', '').lower().startswith('product')
                 or page.meta.get('product:price:amount')):
@@ -549,7 +643,7 @@ def gallery(page, url):
             host, path, args = identity(src, url)
             labels.setdefault((host, path.rsplit('/', 1)[-1], args), set()).add(alt)
     words = set(re.findall(r'\w+', (heading or name).casefold()))
-    if product and len(words) >= 2 and len(variants) <= 1:
+    if not child_gallery and product and len(words) >= 2 and len(variants) <= 1:
         rows = rows + [(src, alt) for src, alt in page.features
                        if words.issubset(re.findall(r'\w+', alt.casefold()))]
     unique = {}
@@ -571,6 +665,11 @@ IN_USE = re.compile(r'\b(?:attached (?:[^,.]{1,48} )?to|mounted on|installed on|
 
 def role(url, alt, page_url=''):
     text = unquote(urlsplit(url).path.rsplit('/', 1)[-1]).replace('_', ' ') + ' ' + alt
+    if re.search(r'\b(?:taking photos|to take photos|carrying (?:a|the)|setup (?:at|in) the|'
+                 r'on (?:the |a )?[\w -]{0,36}(?:backpack|sling bag))\b', alt, re.I):
+        return 'scene'
+    if re.search(r'\b(?:hanging from|in low mode|ball head|grabbing the tripod feet)\b', alt, re.I):
+        return 'detail'
     if re.search(r'\b(?:people|street|commuters|lifestyle|outdoors|escalator|forest|parked|'
                  r'kneeling|crouching|sitting|walking|sandy ground|cyclist)\b|街拍|场景', text, re.I):
         return 'scene'
@@ -645,7 +744,7 @@ def discover(url, out, *, images=None, name='', color=''):
         page = ProductPage()
         page.feed(body.decode('utf-8', 'replace'))
         page.close()
-        name, color, rows = gallery(page, page_url)
+        name, color, rows = gallery(page, page_url, requested_url=url)
         attrs = page.attributes
         rows = prioritize(rows)
         note = '商品原页公开图库'
