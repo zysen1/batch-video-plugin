@@ -1,12 +1,12 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "spotdesk-marketing-500",
-  "version": "5.0.0",
+  "name": "spotdesk-marketing-502",
+  "version": "5.0.2",
   "description": "为跨境商品检索海外营销案例、制作短视频海报，或批量核对企业公开商务邮箱并起草本地化开发信。",
   "extensions": {
     "com.doubao": {
       "displayName": {
-        "zh": "跨境营销 · 推广与获客 5.0.0",
+        "zh": "跨境营销 · 推广与获客 5.0.2",
         "en": "Product Campaigns and B2B Outreach"
       },
       "displayDescription": {

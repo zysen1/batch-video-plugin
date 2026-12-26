@@ -140,7 +140,7 @@ async function start(outcome, { tools = true } = {}) {
   assert.equal(await frame.evaluate(() => window.origin), 'null', 'sandbox must have opaque origin')
   await button(frame, '热门营销').waitFor()
   if (tools) await button(frame, '更多工具').click()
-  await frame.getByLabel('商品链接', { exact: true }).waitFor()
+  await frame.getByLabel(tools ? '商品链接' : '商品名称或链接', { exact: true }).waitFor()
   assert.deepEqual(await events('message'), [])
   assert.deepEqual(await events('open'), [])
   console.log('MCP handshake', outcome, Math.round(ms) + 'ms')
@@ -403,7 +403,7 @@ async function assertReachSubmission(frame, request, title) {
 async function campaign() {
   const frame = await reachPage()
   const submit = frame.locator('form button[type=submit]')
-  const product = frame.getByLabel('商品链接', { exact: true })
+  const product = frame.getByLabel('商品名称或链接', { exact: true })
   await submit.click()
   await frame.getByRole('alert').waitFor()
   await product.fill('https://shop.example.org/private?token=test')
@@ -440,7 +440,7 @@ async function campaign() {
 async function research() {
   const frame = await reachPage()
   const product = '户外折叠水壶'
-  await frame.getByLabel('商品链接', { exact: true }).fill(product)
+  await frame.getByLabel('商品名称或链接', { exact: true }).fill(product)
   await frame.getByLabel('目标市场').selectOption('JP')
   await frame.getByLabel('参考平台').selectOption('TikTok')
   await frame.getByLabel('时间范围').selectOption('90')
@@ -509,7 +509,7 @@ async function leads() {
 }
 async function unsubmittedReach(status) {
   const frame = await reachPage(status)
-  await frame.getByLabel('商品链接', { exact: true }).fill(testProduct)
+  await frame.getByLabel('商品名称或链接', { exact: true }).fill(testProduct)
   await button(frame, '只查案例').click()
   const alert = frame.getByRole('alert')
   await alert.waitFor()
@@ -520,6 +520,10 @@ async function unsubmittedReach(status) {
   assert.equal(await frame.locator('.session .recentRow').count(), 0)
 }
 try {
+  const byName = await reachPage()
+  await byName.getByLabel('商品名称或链接', { exact: true }).fill('暴力风扇')
+  await button(byName, '生成视频和海报').click()
+  await assertReachSubmission(byName, { kind: 'campaign', product: '暴力风扇' }, '热门营销 · 图和视频')
   await campaign()
   await research()
   await leads()

@@ -280,7 +280,7 @@ try {
   const text = await label('豆包任务').inputValue()
   fs.writeFileSync(join(out, 'brief.txt'), text)
   for (const s of [
-    'spotdesk-product-studio-500',
+    'spotdesk-product-studio-502',
     'spotdesk-shot-lab',
     'merchant.py',
     'landing.py --product',

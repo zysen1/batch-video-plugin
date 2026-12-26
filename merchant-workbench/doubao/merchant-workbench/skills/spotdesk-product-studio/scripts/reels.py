@@ -185,7 +185,8 @@ def _campaign_plan(data,main,products,close,scenes,worn,kind,model,yt):
             item=main
         title,caption=feature(item,kind)
         if not title:
-            for pattern,label_ in ((r'low mode','Low angle'),(r'load hook','The load hook'),
+            for pattern,label_ in ((r'nozzle','The nozzle'),(r'intake grille','The air intake'),
+                                   (r'low mode','Low angle'),(r'load hook','The load hook'),
                                    (r'cross body strap','Over the shoulder'),(r'side pocket','Side pocket')):
                 if re.search(r'\b'+pattern+r'\b',clean(item.get('alt'),350),re.I):
                     title=label_

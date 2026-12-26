@@ -73,6 +73,36 @@ REFUSAL = re.compile(r'\b(?:no (?:sales |commercial |marketing )?(?:solicitation
                      r'営業(?:目的|メール|でのお問い合わせ).{0,24}(?:お断り|禁止|ご遠慮)|谢绝推销|拒绝营销', re.I)
 WALL = re.compile(r'captcha challenge|access denied|checking your browser|verify (?:that )?you are human|'
                   r'(?:sign|log) in to (?:view|access|continue)|请先登录|登录后查看|アクセスが拒否', re.I)
+ENTRY_KIND = {'supplier':'新供应商申请','dealer':'经销商招募'}
+ENTRY_BLOCKED = re.compile(r'\b(?:closed|paused|not|no|existing|login|sign in|log in|portal login|faq|terms|'
+                           r'guide|examples?|sample|privacy|refund|warranty|directory|locator)\b|'
+                           r'暂停|停止|已结束|登录|ログイン|受付終了|nicht|geschlossen', re.I)
+ENTRY_ROLES = {'supplier':r'(?:supplier|vendor)', 'dealer':r'(?:dealer|reseller|distributor|stockist)'}
+ENTRY_PATTERNS = {
+    key: re.compile(r'\b(?:(?:become|apply to become|apply as|register as) (?:a |an |our |new |a new |an authorized )?'
+                    +role+r'|(?:new )?'+role+r' (?:applications?|registration|sign up|signup|onboarding))\b',re.I)
+    for key,role in ENTRY_ROLES.items()
+}
+LOCAL_ENTRY = {
+    'supplier': re.compile(r'供应商(?:申请|入驻|招募|注册)|成为供应商|仕入先募集|lieferant werden|lieferantenregistrierung',re.I),
+    'dealer': re.compile(r'(?:代理商|经销商)(?:申请|入驻|招募|注册)|成为(?:代理商|经销商)|(?:販売店|代理店)募集|händler werden|händlerantrag',re.I),
+}
+
+
+def application_kind(label, path):
+    """A URL slug alone never establishes whether this company is seeking inventory."""
+    label = re.sub(r'[-_\s]+',' ',label).strip()
+    path = re.sub(r'[-_/\s]+',' ',unquote(path))
+    if not label or len(label)>120 or ENTRY_BLOCKED.search(label+' '+path) or '@' in label:
+        return None
+    for key,pattern in ENTRY_PATTERNS.items():
+        if pattern.search(label) or LOCAL_ENTRY[key].search(label):
+            other = 'dealer' if key=='supplier' else 'supplier'
+            if (re.search(r'\b'+ENTRY_ROLES[other]+r's?\b',label+' '+path,re.I)
+                    or LOCAL_ENTRY[other].search(label+' '+path)):
+                return None
+            return key
+    return None
 
 
 class Restricted(ValueError):
@@ -298,13 +328,16 @@ def mailbox_hosts(url, hosts):
 class ContactPage(HTMLParser):
     """Parse displayed text, explicit mailto: links and contact forms, without running scripts."""
     VOID = set('area base br col embed hr img input link meta param source track wbr'.split())
-    HIDDEN = set('head script style template noscript svg iframe object code pre'.split())
+    HIDDEN = set('head title script style template noscript svg iframe object code pre'.split())
     BLOCKS = set('address article aside br div footer h1 h2 h3 h4 header hr li main nav p section table td tr'.split())
 
     def __init__(self):
         super().__init__()
         self.stack, self.words, self.links, self.mailto, self.forms = [], [], [], [], []
         self.link = self.form = None
+        self.application = None
+        self.heading = self.title = ''
+        self.heading_depth = None
         self.login = False
 
     def handle_starttag(self, tag, attrs):
@@ -320,6 +353,8 @@ class ContactPage(HTMLParser):
             self.stack.append((tag, bool(invisible)))
         if invisible:
             return
+        if tag == 'h1' and not self.heading.strip():
+            self.heading_depth = len(self.stack)
         if tag in self.BLOCKS:
             self.words.append(' ')
         if tag == 'a' and a.get('href') and len(self.links)<600:
@@ -329,7 +364,7 @@ class ContactPage(HTMLParser):
                 if MAIL.fullmatch(address):
                     self.mailto.append(address)
             else:
-                self.link = [href, a.get('aria-label','')[:200]]
+                self.link = [href, '', a.get('aria-label','')[:200]]
                 self.links.append(self.link)
         if tag == 'form':
             self.form = {'label': ' '.join(a.get(x,'') for x in ('id','class','name','aria-label','action'))[:500],
@@ -351,14 +386,22 @@ class ContactPage(HTMLParser):
             if self.stack[i][0]==tag:
                 del self.stack[i:]
                 break
+        if self.heading_depth and len(self.stack)<self.heading_depth:
+            self.heading_depth = None
         if tag == 'a':
             self.link = None
         elif tag == 'form':
             self.form = None
 
     def handle_data(self, data):
+        # Document titles are evidence only, never a source of email addresses.
+        if (self.stack and self.stack[-1][0]=='title' and not self.title
+                and all(tag in ('html','head') for tag,_ in self.stack[:-1])):
+            self.title = data[:512]
         if self.stack and self.stack[-1][1]:
             return
+        if self.heading_depth and len(self.heading)<512:
+            self.heading += data[:512]
         self.words.append(data)
         if self.link and len(self.link[1])<200:
             self.link[1] += ' ' + data[:200]
@@ -370,6 +413,16 @@ class ContactPage(HTMLParser):
             raise Restricted('网站明确拒绝推销，请勿联系。')
         if WALL.search(text) or self.login:
             raise Restricted('页面要求验证身份或登录。')
+        # A contact link may lead to the application itself. Require an explicit
+        # heading or document title, and reject conflicting or closed channels.
+        page = urlsplit(url)
+        if not page.query:
+            for label,other in ((self.heading,self.title),(self.title,self.heading)):
+                label = ' '.join(label.split())
+                kind = application_kind(label,page.path+' '+other)
+                if kind:
+                    self.application = dict(kind=kind,url=url,source=url,label=label)
+                    break
         addresses = {}
         email_hosts = mailbox_hosts(url, hosts)
         for source in [*self.mailto, text]:
@@ -382,7 +435,7 @@ class ContactPage(HTMLParser):
                         or re.search(r'contact us|お問い合わせ|kontakt|联系我们',text,re.I))
                    for f in self.forms)
         candidates = {}
-        for href,label in self.links:
+        for href,label,aria in self.links:
             if not href or href.startswith(('#','?')):
                 continue
             try:
@@ -392,7 +445,14 @@ class ContactPage(HTMLParser):
             p = urlsplit(target)
             if p.query or target==url:
                 continue
-            rank = priority(unquote(p.path)+' '+label)
+            # Keep the visible label and referring page as evidence. Never visit a
+            # registration link or submit anything to discover an application.
+            kind = application_kind(label,p.path)
+            if kind:
+                if not self.application or (kind=='supplier' and self.application['kind']=='dealer'):
+                    self.application = dict(kind=kind,url=target,source=url,label=' '.join(label.split()))
+                continue
+            rank = priority(unquote(p.path)+' '+label+' '+aria)
             if rank is not None:
                 candidates[target] = min(rank,candidates.get(target,99))
         return addresses, form, candidates
@@ -403,6 +463,7 @@ def scan(company):
     site = Site(origin)
     pending = {origin:-1}
     seen, pages, addresses, forms = set(), [], {}, []
+    application = None
     status, note = 'none', '官网已查，未找到明确的同域商务邮箱或联系表单。'
     for _ in range(MAX_PAGES):
         if not pending:
@@ -418,6 +479,9 @@ def scan(company):
             parser.feed(data)
             parser.close()
             emails, form, links = parser.extract(url,site.hosts)
+            if parser.application and (not application or
+                    (application['kind']=='dealer' and parser.application['kind']=='supplier')):
+                application = parser.application
             pages.append(url)
             for address, rank in emails.items():
                 addresses.setdefault(address, {'email':address,'role':ROLES[rank][0], 'source':url})
@@ -433,6 +497,7 @@ def scan(company):
             # Never retain outreach contacts for a site that refused solicitation or access.
             addresses.clear()
             forms.clear()
+            application = None
             break
         except (OSError, http.client.HTTPException, ValueError, AssertionError):
             status, note = 'unavailable', '无法完整读取官网，请稍后人工核对。'
@@ -442,8 +507,34 @@ def scan(company):
         status, note = 'email', '官网公开的职能邮箱，尚未验证收件能力。'
     elif forms:
         status, note = 'form', '仅发现联系表单，使用前请核对受理范围。'
-    return dict(**company,status=status,label=STATUS[status],note=note,pages=pages,
-                emails=contacts,forms=forms,email=contacts[0]['email'] if contacts else '')
+    row = dict(**company,status=status,label=STATUS[status],note=note,pages=pages,application=application,
+               emails=contacts,forms=forms,email=contacts[0]['email'] if contacts else '')
+    row['nextStep'], row['nextStepSource'] = next_step(row)
+    return row
+
+
+def next_step(row):
+    entry = row['application']
+    if row['status']=='restricted':
+        return '暂停联系，不绕过访问限制。对方拒绝推销时不再跟进。', ''
+    if entry and entry['kind']=='supplier':
+        return '优先核对官网的新供应商申请条件，按要求准备产品规格、起订量、样品和交期。',entry['source']
+    if row['emails']:
+        contact = row['emails'][0]
+        step = {'采购':'先核对采购品类，再准备规格、起订量、打样时间和交期。',
+                '销售':'销售邮箱未必受理采购。先确认新品提案由哪个部门负责。',
+                '批发':'先确认批发团队是否采购外部品牌，再准备样品与阶梯报价。',
+                '合作':'先核对合作范围，确认是否接受新供应商提案。'}[contact['role']]
+        source = contact['source']
+    elif row['forms']:
+        step,source = '先查看表单是否接受供应商提案，仅供售后时请勿使用。',row['forms'][0]
+    elif row['status']=='unavailable':
+        step,source = '官网暂时无法完整读取，稍后人工核实采购入口。',''
+    else:
+        step,source = '暂未找到采购渠道，人工核对官网，先不联系。',row['pages'][0]
+    if entry:
+        return '官网列有经销商申请入口，该入口不能作为采购依据。'+step,entry['source']
+    return step,source
 
 
 def draft(spec, row):
@@ -453,11 +544,11 @@ def draft(spec, row):
     # Only merchant-supplied, verified text can enter a draft. The crawled page is never a prompt.
     item = f'{brand} {product}' if brand and not product.lower().startswith(brand.lower()) else product
     start = row['opening']
-    role = row.get('emails', [{}])[0]['role'] if row.get('emails') else ''
+    role = row['emails'][0]['role'] if row.get('emails') else ''
     # A routing question is preferable to claiming an unverified buyer relationship.
-    route = role in ('销售','合作')
+    route = role != '采购'
     if market == 'JP':
-        subject = f'{name}様向けの製品のご紹介｜{item}'
+        subject = f'{name}への製品のご提案｜{item}'
         lines = [f'{name} ご担当者様', start or f'貴社でのお取り扱いをご検討いただきたく、{item}をご紹介いたします。',
                  (f'{item}のご紹介です。' if start else '') + spec['pitch'], spec['url'],
                  '仕入れのご担当部署にお取り次ぎいただけますでしょうか。' if route else
@@ -473,15 +564,19 @@ def draft(spec, row):
                  'Falls Sie keine weiteren Nachrichten wünschen, genügt eine kurze Antwort.',
                  'Freundliche Grüße\n'+(brand or '[Name und Unternehmen]')]
     else:
-        subject = f'Could {item} fit the range at {name}?'
+        subject = f'{item} for {name}'
         question = {'销售':'Could you point me to the team that reviews new products?',
-                    '合作':'Would your partnerships team be open to a brief product overview?',
+                    '合作':'Does your partnerships team handle new supplier enquiries?',
                     '采购':'Would a one-page specification sheet help your team assess the fit?',
-                    '批发':'Would your wholesale team like a short product overview?'}.get(
-                        role, 'Would it help if I sent a short product overview for your buying team?')
-        lines = [f'Hello {name} team,', start or f'I’m writing to ask whether {item} might fit your '
+                    '批发':'Does your wholesale team review products from new suppliers?'}.get(
+                        role, 'Who would be the right person to ask about new supplier proposals?')
+        if (row.get('application') or {}).get('kind')=='supplier':
+            subject = f'{name} vendor application · {item}'
+            question = 'Before I apply, what product details would help your team review this category?'
+        greeting = name if re.search(r'\bteam$',name,re.I) else name+' team'
+        lines = [f'Hello {greeting},', start or f'I’m writing to ask whether {item} might fit your '
                  + ('range.' if market=='GB' else 'assortment.'),
-                 (f'{item} — ' if start else '')+spec['pitch'], spec['url'],
+                 (f'I’m reaching out about {item}. ' if start else '')+spec['pitch'], spec['url'],
                  question,
                  'If you prefer no further emails, just reply and I won’t follow up.',
                  'Best regards,\n'+(brand or '[Your name and company]')]
@@ -504,19 +599,28 @@ def write_text(report, dest):
     with (dest/'客户清单.csv').open('x',encoding='utf-8-sig',newline='') as f:
         table = csv.writer(f)
         table.writerow(['公司','官网','市场','客户类型','匹配理由','核对状态','优先邮箱','全部公开商务邮箱',
-                        '对应职能','对应来源页','联系表单所在页','已核对页面','核对时间 UTC','说明','开发信主题','开发信正文'])
+                        '对应职能','对应来源页','联系表单所在页','已核对页面','核对时间 UTC','说明','开发信主题','开发信正文',
+                        '建议下一步','建议来源页','官网入口类型','官网入口链接'])
         for i,row in enumerate(report['companies'],1):
+            entry = row.get('application')
             def column(key):
                 return '\n'.join(entry[key] for entry in row['emails'])
             values = [row['name'],row['url'],report['market'],report['audience'],row['reason'],row['label'],
                       row['email'],column('email'),column('role'),column('source'),'\n'.join(row['forms']),
-                      '\n'.join(row['pages']),report['checkedAt'],row['note'],row['subject'],row['body']]
+                      '\n'.join(row['pages']),report['checkedAt'],row['note'],row['subject'],row['body'],
+                      row['nextStep'],row['nextStepSource'],ENTRY_KIND[entry['kind']] if entry else '',
+                      entry['url'] if entry else '']
             table.writerow(map(csv_value,values))
             notes.extend([f'## {i}. '+md(row['name']),md(row['label']+' · '+row['note']), '官网　'+md(row['url'])])
             if row['reason']:
                 notes.append('匹配理由　'+md(row['reason']))
             notes.extend(md(e['role']+'　'+e['email']+'　'+e['source']) for e in row['emails'])
             notes.extend('表单所在页　'+md(link) for link in row['forms'])
+            notes.append('**建议下一步**　'+md(row['nextStep']))
+            if row['nextStepSource']:
+                notes.append('建议来源页　'+md(row['nextStepSource']))
+            if entry:
+                notes.append(ENTRY_KIND[entry['kind']]+'　'+md(entry['url']))
             if row['subject']:
                 notes.extend(['**主题**　'+md(row['subject']),'**正文**',
                               '\n'.join('> '+md(line) for line in row['body'].split('\n'))])
@@ -597,7 +701,14 @@ def render(report):
                          link(e['source'],'查看官网来源')+'</small></li>')
         for form in row['forms']:
             parts.append('<li>'+link(form,'查看官网联系表单')+'</li>')
-        parts.append('</ul><p class="muted">'+esc(row['note'])+'</p></aside><section>')
+        parts.append('</ul><p class="muted">'+esc(row['note'])+'</p>')
+        parts.append('<strong>建议下一步</strong><p>'+esc(row['nextStep'])+'</p>')
+        entry = row.get('application')
+        if entry:
+            parts.append(link(entry['url'],ENTRY_KIND[entry['kind']])+'　')
+        if row['nextStepSource']:
+            parts.append(link(row['nextStepSource'],'查看建议来源'))
+        parts.append('</aside><section>')
         if row['subject']:
             parts.append('<label>主题<input value="'+esc(row['subject'])+'"></label>'
                          '<label>正文<textarea>'+esc(row['body'])+'</textarea></label>'

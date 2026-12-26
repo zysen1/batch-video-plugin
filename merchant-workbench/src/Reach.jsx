@@ -222,15 +222,17 @@ export default function Reach({
             </p>
             <fieldset disabled={waiting}>
               <label className="rfield">
-                {leads ? '商品名称或链接' : '商品链接'}
+                商品名称或链接
                 <span className="rbox">
                   <Link2 size={17} />
                   <input
                     ref={field}
-                    aria-label={leads ? '商品名称或链接' : '商品链接'}
+                    aria-label="商品名称或链接"
                     autoComplete="off"
                     type="text"
-                    placeholder={leads ? '例如 便携咖啡机，或粘贴商品页链接' : '粘贴公开的商品详情页链接'}
+                    placeholder={
+                      leads ? '例如 便携咖啡机，或粘贴商品页链接' : '输入商品名试做，或粘贴自家商品链接'
+                    }
                     value={product}
                     onFocus={() => (initial.current = !product.trim())}
                     onChange={(e) => {
@@ -402,9 +404,11 @@ export default function Reach({
             </fieldset>
             <p className="reachTip">
               {leads
-                ? '附联系方式来源，未公开邮箱时保留表单。只存草稿。'
+                ? '附官网来源和跟进建议。只写草稿，不发送。'
                 : (market === 'DE' || market === 'JP' ? '素材内为英文，另附当地语言文案。' : '') +
-                  '查不到近期热度依据时，会标注为测试方向。'}
+                  (product.trim() && !/^https:\/\//i.test(product.trim())
+                    ? '仅填品类会制作内部样稿。推广自己的款式请贴商品链接。'
+                    : '查不到近期热度依据时，会标注为测试方向。')}
             </p>
           </form>
           {leads ? (

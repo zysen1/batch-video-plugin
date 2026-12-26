@@ -110,7 +110,7 @@ try {
         '--url',
         '--out',
         'link_campaign.py',
-        'spotdesk-product-studio-500',
+        'spotdesk-product-studio-502',
         'trends.json',
         'Blender',
         '.glb',

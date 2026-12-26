@@ -230,7 +230,7 @@ def main():
     if sys.argv[1:2]==['--render']:
         use('base');use('model')
         kind=sys.argv[2]
-        if kind not in ('shape','garment','headphones','merchant'):raise ValueError('未知模型')
+        if kind not in ('shape','garment','headphones','merchant','jetfan'):raise ValueError('未知模型')
         script=HERE/(kind+'.py')
         if not script.is_file():script=HERE.parent/'blender'/script.name
         sys.argv=[str(script),*sys.argv[3:]]

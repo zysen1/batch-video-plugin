@@ -238,12 +238,14 @@ def write(folder,p,trends,info):
     if info['model']:page+='<a href="model/product.blend">Blender</a><a href="model/product.glb">GLB</a>'
     page+='<a href="product.json">图源</a><a href="trends.json">选题</a></div>'
     for note in info['notes']:page+='<p class="meta">'+escape(note)+'</p>'
-    if info['model']:page+='<p class="meta">三维外观按图片估计。厚度、遮挡和背面未经量测。</p>'
+    if p.get('concept') or info.get('modelType')=='jetfan':
+        page+=f'<p class="meta">{escape(info["disclosure"])}</p>'
+    elif info['model']:page+='<p class="meta">三维外观按图片估计。厚度、遮挡和背面未经量测。</p>'
     page+='<p class="meta">请核实图片、肖像与商标使用权。近期报道只用于选题，未确认平台热度。</p>'
     page+='<details><summary>查看本机素材</summary><div class="strip">'
     for image in p['images']:
         ref=image['file']
-        if re.fullmatch('images/[a-f0-9]+[.](jpg|jpeg|png|webp)',ref):
+        if re.fullmatch('images/(?:[a-f0-9]+|hero|nozzle|side|rear)[.](jpg|jpeg|png|webp)',ref):
             page+=f'<a href="{ref}"><img loading="lazy" src="{ref}" alt="{escape(image.get("alt",""))}"></a>'
     page+='</div></details></section></article><footer>仅供内部审批　·　未发布</footer>'
     page+=SCRIPT.replace('__AT__',str(active)).replace('__CUTS__',json.dumps(cuts,ensure_ascii=True).replace('<',r'\u003c'))

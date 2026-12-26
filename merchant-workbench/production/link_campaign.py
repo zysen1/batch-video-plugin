@@ -1,5 +1,6 @@
 """From one public link to two local product cuts. No publisher login or upload."""
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -104,8 +105,48 @@ def model(p, folder, ff, ensure):
                 return ''
     return '商品轮廓不清晰或模型验证未通过，已改用实拍剪辑。可换用完整的单品白底图。'
 
-def run(url, market, folder, tools, *, images=None, name='', color='', style=None, campaign=None):
-    catalog.check_url(url)
+def render_concept(folder, ensure):
+    # A named demo is an independent source, never a fallback for a specific SKU.
+    cmd = ensure()
+    if not cmd:
+        raise ValueError('原创样机需要三维组件。本次未生成商品，不能改用其他型号。')
+    target = folder/'model'
+    with (folder/'render.log').open('wb') as log:
+        if render([*cmd,'jetfan','--out',str(target)],target,log):
+            raise ValueError('概念样机渲染未完成，请核对 render.log。')
+    files=['product.blend','product.glb','recipe.json']+[f'frames/{i:04d}.png' for i in range(1,25)]
+    if (not all((target/f).is_file() and (target/f).stat().st_size for f in files) or
+            (target/'product.glb').read_bytes()[:4]!=b'glTF'):
+        raise ValueError('样机文件不齐全，未继续剪辑。')
+    images = folder/'images'
+    images.mkdir()
+    views = [('hero','product','Three-quarter view'),('nozzle','detail','Nozzle'),
+             ('side','product','Side'),('rear','detail','Intake grille')]
+    rows=[]
+    for key,role,alt in views:
+        filename=key+'.png'
+        source=target/filename
+        data=source.read_bytes()
+        w,h=catalog.dimensions(data,'image/png')
+        if min(w,h)<480 or max(w,h)>4096 or len(data)>16*1024*1024:
+            raise ValueError('样机视图尺寸异常，请检查 '+filename)
+        source.rename(images/filename)
+        rows.append(dict(file='images/'+filename,role=role,view=key,alt=alt,
+                         width=w,height=h,sha256=hashlib.sha256(data).hexdigest()))
+    if not (target/'front.png').is_file():
+        shutil.copyfile(target/'frames'/'0001.png',target/'front.png')
+    p=dict(name='Turbo Jet Fan Concept',category='other',color='Graphite',url='',images=rows,
+           modelType='jetfan',source='Blender · 原创手持涡轮风扇样机',concept=True,
+           usage='原创概念设计，非实物拍摄。仅供内部选题与打样，不代表量产型号、性能、配件或供货承诺。')
+    save(folder/'product.json',p)
+    return p
+
+def run(url, market, folder, tools, *, images=None, name='', color='', style=None, campaign=None, concept=None):
+    if concept is not None:
+        if concept!='jetfan' or url or images or name or color or style or not campaign:
+            raise ValueError('概念制作仅接受独立样机、市场和营销文件，不混用商品链接或外部图片。')
+    else:
+        catalog.check_url(url)
     brief=creatives.load(campaign) if campaign is not None else None
     options={'campaign':brief} if brief else {}
     if folder.exists() and (not folder.is_dir() or any(folder.iterdir())) or folder.is_symlink():
@@ -113,19 +154,28 @@ def run(url, market, folder, tools, *, images=None, name='', color='', style=Non
     folder.mkdir(parents=True,exist_ok=True)
     folder=folder.resolve()
     ff,ensure,tool_report=tools
-    print('1/5 核实商品和来源',flush=True)
-    p=catalog.discover(url,folder,images=images,name=name,color=color)
-    print('2/5 '+p['name']+' · '+str(len(p['images']))+' 张图，查证近 72 小时选题',flush=True)
-    trends=signals.collect(p['category'],market,keyword=signals.product_hint(p))
-    save(folder/'trends.json',trends)
-    issues=[]
-    try:
-        warning=model(p,folder,ff,ensure)
-        if warning and tool_report.get('reason'):warning=tool_report['reason']+' 已使用实拍剪辑。'
-    except subprocess.TimeoutExpired:
-        warning='三维制作等待超时，已使用实拍剪辑。电脑空闲时可重试，组件会自动复用。'
-    except (ValueError,OSError,subprocess.SubprocessError) as err:
-        warning='三维输出未通过检查，详见 render.log，继续实拍剪辑。'
+    if concept:
+        print('制作原创涡轮风扇样机与四个产品视角',flush=True)
+        p=render_concept(folder,ensure)
+        # Campaign evidence comes from --playbooks. No news or product lookup is required.
+        trends={'items':[],'sources':[],'note':'参考依据见营销案例页，未检索其他新闻。'}
+        save(folder/'trends.json',trends)
+        warning=''
+        issues=[]
+    else:
+        print('1/5 核实商品和来源',flush=True)
+        p=catalog.discover(url,folder,images=images,name=name,color=color)
+        print('2/5 '+p['name']+' · '+str(len(p['images']))+' 张图，查证近 72 小时选题',flush=True)
+        trends=signals.collect(p['category'],market,keyword=signals.product_hint(p))
+        save(folder/'trends.json',trends)
+        issues=[]
+        try:
+            warning=model(p,folder,ff,ensure)
+            if warning and tool_report.get('reason'):warning=tool_report['reason']+' 已使用实拍剪辑。'
+        except subprocess.TimeoutExpired:
+            warning='三维制作等待超时，已使用实拍剪辑。电脑空闲时可重试，组件会自动复用。'
+        except (ValueError,OSError,subprocess.SubprocessError) as err:
+            warning='三维输出未通过检查，详见 render.log，继续实拍剪辑。'
     if warning:
         issues.append(warning)
         print(warning,flush=True)
@@ -145,7 +195,7 @@ def run(url, market, folder, tools, *, images=None, name='', color='', style=Non
     info=dict(product=p['name'],color=p['color'],market=market,images=len(p['images']),
               topicCount=len(trends['items']),model=not warning,modelType=p.get('modelType'),
               clips=clips,notes=issues,tools=tool_report,
-              disclosure='外观示意按参考图估算，无实物测量。'+p['usage'])
+              disclosure=('' if concept else '外观示意按参考图估算，无实物测量。')+p['usage'])
     if brief:
         try:
             info.update(creatives.write(ff,folder,p,brief))
@@ -173,6 +223,7 @@ def main(tools=None):
     ap=argparse.ArgumentParser(description=__doc__,allow_abbrev=False)
     source=ap.add_mutually_exclusive_group(required=True)
     source.add_argument('--url')
+    source.add_argument('--concept',choices=['jetfan'],help='使用独立的原创风扇样机制作内部草稿')
     source.add_argument('--revise',type=Path,help='从完整的本地成片目录续改')
     ap.add_argument('--channel',choices=['tiktok','youtube'])
     ap.add_argument('--hook',help='替换选中频道的开场及标题')
@@ -198,10 +249,12 @@ def main(tools=None):
             revise.run(args.revise,args.out,args.channel,tools,hook=args.hook,cta=args.cta,
                        start_date=args.start_date,campaign=args.campaign)
             return 0
+        if args.concept and args.photos_only:
+            ap.error('原创样机需要建模，请移除 --photos-only。')
         if any(x is not None for x in (args.channel,args.hook,args.cta,args.start_date)):
             ap.error('修改字幕或排期时请用 --revise 指定旧项目。')
         return 0 if run(args.url,args.market or 'US',args.out.expanduser(),tools,images=args.image,
-                        name=args.name,color=args.color,style=args.style,campaign=args.campaign) else 2
+                        name=args.name,color=args.color,style=args.style,campaign=args.campaign,concept=args.concept) else 2
     except Exception as exc:
         print('未完成本轮制作。'+str(exc)[:450],file=sys.stderr)
         return 1

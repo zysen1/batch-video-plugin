@@ -1,5 +1,5 @@
 // Keep the startup page independent of the studio, Three.js and demo media.
-const studio = 'spotdesk-product-studio-500'
+const studio = 'spotdesk-product-studio-502'
 const markets = {
   US: '美国 · 美式英语',
   GB: '英国 · 英式英语',
@@ -92,7 +92,7 @@ export const flows = [
     id: 'review',
     title: '数据复盘',
     desc: '对照花费、访问和订单，决定下一步',
-    skill: 'spotdesk-acquisition-500',
+    skill: 'spotdesk-acquisition-502',
     fields: [
       select('period', '统计范围', ['近 7 天', '近 30 天', '自定义周期']),
       text('stats', '汇总数据', '按渠道填日期、币种、花费、访问、订单、收入。留空生成待填表', true),

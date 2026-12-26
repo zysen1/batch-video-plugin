@@ -105,6 +105,90 @@ class ProspectsTest(unittest.TestCase):
         self.assertEqual(row['forms'],[HOME+'wholesale'])
         self.assertEqual(row['emails'][0]['source'],HOME+'partners')
 
+    def test_application_evidence_preserves_origin_and_never_adds_requests(self):
+        self.net[HOME]=(200,'''<a href="/dealer">Become a dealer</a>
+          <a href="/contact">Contact us</a><p>sales@example.org</p>''')
+        self.net[HOME+'contact']=(200,'''<a href="/new">Become a <strong>Supplier</strong></a>
+          <a href="/other">Vendor application</a>''')
+        report=self.collect()
+        row=report['companies'][0]
+        self.assertEqual(self.calls,[ROBOTS,HOME,HOME+'contact'])
+        self.assertEqual(row['application'],dict(kind='supplier',source=HOME+'contact',url=HOME+'new',
+                                                label='Become a Supplier'))
+        self.assertIn('优先核对',row['nextStep'])
+        self.assertIn('Before I apply',row['body'])
+        self.assertNotIn('point me to the team',row['body'])
+        self.assertEqual(row['nextStepSource'],HOME+'contact')
+        with (self.dest/'客户清单.csv').open(encoding='utf-8-sig',newline='') as f:
+            data=next(csv.DictReader(f))
+        self.assertEqual(data['建议下一步'],row['nextStep'])
+        self.assertEqual(data['建议来源页'],HOME+'contact')
+        self.assertEqual(data['官网入口链接'],HOME+'new')
+        for file in ('打开客户.html','开发信.md'):
+            text=(self.dest/file).read_text()
+            self.assertIn('建议下一步',text)
+            self.assertIn(HOME+'new',text)
+            self.assertNotIn(HOME+'dealer',text)
+
+    def test_current_page_title_can_identify_supplier_application(self):
+        title='Vendor Application - Sell Equipment With Commercial Cleaning Depot'
+        target=HOME+'pages/vendor-application'
+        self.net[HOME]=(200,'sales@example.org <a href="/pages/vendor-application">Sell with us</a>')
+        self.net[target]=(200,'<html><head><title>'+title+'</title></head><body><h1>Sell with us</h1>'
+                          +FORM+'</body></html>')
+        row=self.collect()['companies'][0]
+        self.assertEqual(self.calls,[ROBOTS,HOME,target])
+        self.assertEqual(row['application'],dict(kind='supplier',source=target,url=target,label=title))
+        self.assertIn('优先核对',row['nextStep'])
+        self.assertEqual(row['nextStepSource'],target)
+        self.assertEqual(row['email'],'sales@example.org')
+
+    def test_visible_main_heading_and_conflicting_evidence(self):
+        for html,kind in [
+                ('<h1>Become a <b>Supplier</b></h1>','supplier'),
+                ('<h1>Dealer application</h1>','dealer'),
+                ('<title>Vendor application</title><h1>Applications closed</h1>',None),
+                ('<title>Dealer application</title><h1>Vendor application</h1>',None),
+                ('<svg><title>Vendor application</title></svg><h1 hidden>Become a supplier</h1>',None),
+                ('<title>Contact</title><h1>Talk to us</h1><h2>Vendor Application</h2>',None)]:
+            with self.subTest(html=html):
+                parser=p.ContactPage()
+                parser.feed(html)
+                parser.close()
+                parser.extract(HOME+('contact' if kind else 'vendor-application'),{'www.example.org'})
+                self.assertEqual((parser.application or {}).get('kind'),kind)
+
+    def test_dealer_applications_are_not_supplier_invitations(self):
+        self.net[HOME]=(200,'''<p>sales@example.org</p><a href="/join">Dealer application</a>
+          <a hidden href="/other">Supplier registration</a>
+          <a href="https://elsewhere.example.org/new">Become a supplier</a>
+          <a href="/signup">New vendor application</a>
+          <a href="/new?key=private">New vendor application</a>''')
+        row=self.collect(payload(companies=[dict(COMPANY,name='Ridge Team')]))['companies'][0]
+        self.assertEqual(row['application']['kind'],'dealer')
+        self.assertIn('不能作为采购依据',row['nextStep'])
+        self.assertIn('销售邮箱',row['nextStep'])
+        self.assertTrue(row['body'].startswith('Hello Ridge Team,'))
+        self.assertEqual(self.calls,[ROBOTS,HOME])
+        for label,path in [('Vendors','/vendor-application'),('Supplier registration closed','/new'),
+                           ('Vendor application','/dealer-application'),('Supplier login','/supplier')]:
+            self.assertIsNone(p.application_kind(label,path))
+
+    def test_steps_cover_available_evidence_and_stop_on_refusal(self):
+        self.net[HOME]=(200,'<a href="/new">Become a supplier</a><a href="/contact">Contact</a>')
+        self.net[HOME+'contact']=(403,'')
+        row=self.collect()['companies'][0]
+        self.assertIsNone(row['application'])
+        self.assertEqual(row['nextStepSource'],'')
+        self.assertIn('暂停联系',row['nextStep'])
+        for content,step in [(FORM,'表单'),('procurement@example.org','采购品类'),
+                             ('sales@example.org','销售邮箱'),('No contact','先不联系')]:
+            self.net[HOME]=(200,content)
+            with patch.object(p,'request',side_effect=self.respond):
+                row=p.scan(COMPANY)
+            self.assertIn(step,row['nextStep'])
+            self.assertEqual(row['nextStepSource'],HOME)
+
     def test_store_subdomain_accepts_printed_parent_role_but_never_navigates_to_parent(self):
         for host,parent in [('store.example.com','example.com'),('shop.camera.co.uk','camera.co.uk'),
                             ('www.store.camera.de','camera.de'),('b2b.camera.co.jp','camera.co.jp')]:

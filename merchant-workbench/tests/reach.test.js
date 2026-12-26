@@ -71,7 +71,7 @@ test('campaign runs the case-study step before rendering and requires support fo
     method: 'auto',
   })
   for (const item of [
-    'spotdesk-product-studio-500',
+    'spotdesk-product-studio-502',
     '来源、日期和互动数',
     '无证据不能标热门',
     '测试方向',
@@ -90,7 +90,18 @@ test('campaign runs the case-study step before rendering and requires support fo
     assert.ok(task.includes(item), item)
   assert.ok(task.indexOf('--playbooks') < task.indexOf('--campaign'))
   assert.doesNotMatch(task, /--prospects/)
-  assert.throws(() => reachBrief({ ...campaign, product: '旅行背包' }), /公开/)
+  assert.match(reachBrief({ ...campaign, product: '旅行背包' }), /参考样稿/)
+  for (const name of ['暴力风扇', '手持涡轮暴力风扇', 'electric air duster']) {
+    const task = reachBrief({ ...campaign, product: name })
+    assert.match(task, /--concept jetfan --market US --campaign/)
+    assert.match(task, /概念样片/)
+    assert.equal(data(task).商品, name)
+  }
+  for (const name of ['Brand A MF100 暴力风扇', 'https://example.org/jet-fan', '旅行背包']) {
+    assert.doesNotMatch(reachBrief({ ...campaign, product: name }), /--concept/)
+  }
+  assert.doesNotMatch(reachBrief({ kind: 'research', product: '暴力风扇' }), /--concept|--campaign/)
+  assert.doesNotMatch(reachBrief({ kind: 'leads', product: '暴力风扇' }), /--concept|--campaign/)
   for (const market of ['DE', 'JP']) {
     const localized = reachBrief({ ...campaign, market, days: 7, method: 'scene', platform: 'TikTok' })
     assert.equal(data(localized).手法, '场景代入')
@@ -154,7 +165,7 @@ test('lead search and supplied companies are mutually exclusive, with public bus
     指定官网: ['https://north.example.org/', 'https://west.example.org/'],
   })
   for (const item of [
-    'spotdesk-acquisition-500',
+    'spotdesk-acquisition-502',
     '全部指定官网',
     '不额外找站',
     '--prospects --input',

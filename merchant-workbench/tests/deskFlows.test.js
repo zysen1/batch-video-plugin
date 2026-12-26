@@ -14,7 +14,7 @@ test('eight short forms map to shipped skills and work without extra fields', ()
     assert(flow.title && flow.desc && flow.skill)
     assert(flow.fields.length <= 3)
     assert.equal(new Set(flow.fields.map((x) => x.key)).size, flow.fields.length)
-    const folder = flow.skill.replace(/-500$/, '')
+    const folder = flow.skill.replace(/-502$/, '')
     assert(
       existsSync(new URL('../doubao/merchant-workbench/skills/' + folder + '/SKILL.md', import.meta.url)),
     )
@@ -37,7 +37,7 @@ test('eight short forms map to shipped skills and work without extra fields', ()
 test('single link defaults to full local dual video production with the current studio', () => {
   const job = buildTask('film', { product: ' ' + product + ' ' })
   for (const part of [
-    'spotdesk-product-studio-500',
+    'spotdesk-product-studio-502',
     '--url',
     '--market US',
     '--out',

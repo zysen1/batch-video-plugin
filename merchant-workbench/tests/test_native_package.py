@@ -121,8 +121,8 @@ class NativePackageTests(unittest.TestCase):
         self.assertEqual(self.version,json.loads((self.root/'package.json').read_text())['version'])
         folder='skills/'+skill+'/scripts/'
         for f in ('runtime.py','catalog.py','reels.py','link_campaign.py','channels.py','review.py',
-                  'revise.py','signals.py','creatives.py','playbooks.py','prospects.py','start.sh','start.ps1','components.json','shape.py'):
-            kind='blender' if f=='shape.py' else 'production'
+                  'revise.py','signals.py','creatives.py','playbooks.py','prospects.py','start.sh','start.ps1','components.json','shape.py','jetfan.py'):
+            kind='blender' if f in ('shape.py','jetfan.py') else 'production'
             self.assertEqual((self.root/kind/f).read_bytes(),self.archive.read(folder+f),f)
         for name in self.archive.namelist():
             if name.endswith(('SKILL.md','manifest.json')):
