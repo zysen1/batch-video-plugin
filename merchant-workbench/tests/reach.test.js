@@ -71,7 +71,7 @@ test('campaign runs the case-study step before rendering and requires support fo
     method: 'auto',
   })
   for (const item of [
-    'spotdesk-product-studio-502',
+    'spotdesk-product-studio-512',
     '来源、日期和互动数',
     '无证据不能标热门',
     '测试方向',
@@ -165,7 +165,7 @@ test('lead search and supplied companies are mutually exclusive, with public bus
     指定官网: ['https://north.example.org/', 'https://west.example.org/'],
   })
   for (const item of [
-    'spotdesk-acquisition-502',
+    'spotdesk-acquisition-512',
     '全部指定官网',
     '不额外找站',
     '--prospects --input',
@@ -223,4 +223,21 @@ test('unrecognised selections and private or oversized customer details fail clo
     { brand: 'x'.repeat(81) },
   ])
     assert.throws(() => reachBrief({ ...leads, ...change }))
+})
+
+test('5.1 covers six sources, two distinct video layouts and editable copy with optional outreach', () => {
+  const names = ['TikTok','YouTube','Instagram','Facebook','Pinterest','Reddit']
+  const all = reachBrief(campaign)
+  assert.ok(all.includes(JSON.stringify(names)))
+  for(const keyword of ['--bundle','YouTube.mp4','TikTok.mp4','图文帖.html','图文帖.txt','observedOn','searchTerm','isAd']) assert.ok(all.includes(keyword))
+  for(const platform of names) {
+    const one=reachBrief({...campaign,platform,kind:'research',includeLeads:true})
+    assert.ok(one.includes(JSON.stringify([platform])))
+    assert.doesNotMatch(one,/--bundle|--prospects/)
+  }
+  const both=reachBrief({...campaign,includeLeads:true,sites:'do-not-use.example.org',brand:'do-not-use',audience:'do-not-use'})
+  assert.equal(data(both).同步客户开发,true)
+  assert.match(both,/--prospects/)
+  assert.doesNotMatch(both,/do-not-use/)
+  assert.equal(data(all).同步客户开发,undefined)
 })

@@ -141,7 +141,9 @@ def render_concept(folder, ensure):
     save(folder/'product.json',p)
     return p
 
-def run(url, market, folder, tools, *, images=None, name='', color='', style=None, campaign=None, concept=None):
+def run(url, market, folder, tools, *, images=None, name='', color='', style=None, campaign=None, concept=None, bundle=False):
+    if bundle and not campaign:
+        raise ValueError('横竖视频和图文制作需要 --campaign 营销方案。')
     if concept is not None:
         if concept!='jetfan' or url or images or name or color or style or not campaign:
             raise ValueError('概念制作仅接受独立样机、市场和营销文件，不混用商品链接或外部图片。')
@@ -186,12 +188,15 @@ def run(url, market, folder, tools, *, images=None, name='', color='', style=Non
     clips={}
     for key in ('youtube','tiktok'):
         try:
+            if bundle and key=='youtube':
+                clips[key]=reels.compose_landscape(ff,folder,p,not warning,trends,campaign=brief)
+                continue
             clips[key]=reels.compose(ff,folder,p,key=='youtube',not warning,trends,
                                      style=opener['style'] if opener else None,**options)
         except (OSError,RuntimeError,subprocess.SubprocessError) as err:
             issues.append(key+' 未完成 '+str(err)[-480:])
     print('5/5 审片页、发布草稿和复盘表',flush=True)
-    channels.write(folder,p,trends,market,clips,**options)
+    channels.write(folder,p,trends,market,clips,**options,**({'bundle':True} if bundle else {}))
     info=dict(product=p['name'],color=p['color'],market=market,images=len(p['images']),
               topicCount=len(trends['items']),model=not warning,modelType=p.get('modelType'),
               clips=clips,notes=issues,tools=tool_report,
@@ -199,8 +204,11 @@ def run(url, market, folder, tools, *, images=None, name='', color='', style=Non
     if brief:
         try:
             info.update(creatives.write(ff,folder,p,brief))
+            if bundle:
+                info['bundle']=True
+                info.update(creatives.write_post(folder,p,brief,market))
         except (OSError,RuntimeError,ValueError,subprocess.SubprocessError) as err:
-            issues.append('海报未完成 '+str(err)[-400:])
+            issues.append('海报或图文未完成 '+str(err)[-400:])
     if opener:
         info.update(style=opener['style'],requestedStyle=style,opener=opener)
         info['disclosure']+=' 开场「'+opener['title']+'」'+(
@@ -210,7 +218,7 @@ def run(url, market, folder, tools, *, images=None, name='', color='', style=Non
     review.write(folder,p,trends,info)
     print(folder,flush=True)
     print(json.dumps(info,ensure_ascii=False),flush=True)
-    return len(clips)==2 and (brief is None or bool(info.get('posters')))
+    return len(clips)==2 and (brief is None or bool(info.get('posters'))) and (not bundle or bool(info.get('post')))
 
 def main(tools=None):
     if tools is None:
@@ -236,11 +244,12 @@ def main(tools=None):
     ap.add_argument('--color',default='')
     ap.add_argument('--photos-only',action='store_true')
     ap.add_argument('--style',choices=tuple(reels.STYLES),help='选择短片开场创意')
+    ap.add_argument('--bundle',action='store_true',help='横屏 YouTube、竖屏 TikTok 与可编辑图文帖')
     ap.add_argument('--campaign',type=Path,help='本地营销 JSON，按案例方法重做两条短片和两张海报')
     args=ap.parse_args()
     try:
         if args.revise is not None:
-            if args.market or args.image or args.name or args.color or args.photos_only or args.style:
+            if args.market or args.image or args.name or args.color or args.photos_only or args.style or args.bundle:
                 ap.error('续改使用原商品、市场与开场创意，不接受新的制作参数。')
             if __package__:
                 from . import revise
@@ -254,7 +263,7 @@ def main(tools=None):
         if any(x is not None for x in (args.channel,args.hook,args.cta,args.start_date)):
             ap.error('修改字幕或排期时请用 --revise 指定旧项目。')
         return 0 if run(args.url,args.market or 'US',args.out.expanduser(),tools,images=args.image,
-                        name=args.name,color=args.color,style=args.style,campaign=args.campaign,concept=args.concept) else 2
+                        name=args.name,color=args.color,style=args.style,campaign=args.campaign,concept=args.concept,bundle=args.bundle) else 2
     except Exception as exc:
         print('未完成本轮制作。'+str(exc)[:450],file=sys.stderr)
         return 1

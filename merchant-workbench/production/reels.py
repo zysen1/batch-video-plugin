@@ -420,10 +420,13 @@ def graphic(t,end,shot,index,total,p,yt,*,exact=False):
     else:
         sub=tag or (name if headline!=name else tone)
         small=''
+    # Detail shots have a lower image edge. Reserve the full animated name
+    # line before the colour, including the initial ten-pixel reveal.
+    sub_y=951 if immersive else 1016 if macro else 973
     if sub:
-        upper+=label(t,end,sub,x,951 if immersive else 1016 if macro else 973,43 if first or finish else 38,ink,10)
+        upper+=label(t,end,sub,x,sub_y,43 if first or finish else 38,ink,10)
     if small:
-        upper+=label(t,end,small,x,1031,30,ink)
+        upper+=label(t,end,small,x,max(1031,sub_y+62),30,ink)
     if (spin or (not yt and index==1)) and index:
         # Restrict the wipe to a single stylistic pivot instead of every cut.
         upper+=line(t-.115,t+.115,r'\move(-610,-250,1130,-250)\frz-9\p1'+color(accent),rect(350,1960),4)
@@ -756,3 +759,252 @@ def compose(ffmpeg,folder,p,yt,model,trends,*,previous=None,style=None,campaign=
         (folder/(output+'-shots.json')).write_text(json.dumps(timeline,indent=2,ensure_ascii=False),encoding='utf-8')
         path.replace(folder/(output+'.mp4'))
     return output+'.mp4'
+
+
+WIDE_BASE = BASE.replace('PlayResX: 720', 'PlayResX: 1280').replace('PlayResY: 1280', 'PlayResY: 720')
+
+
+def _wide_width(text):
+    # The regular upright face is less condensed than the portrait display
+    # face. All-wide identifiers such as "mmm" still need a safe right edge.
+    return units(text)+sum(.28 if c=='m' else .17 if c=='w' else .10 if c in 'fjt' else 0 for c in text)
+
+
+def _wide_wrap(text, width, height, maximum):
+    """Fit the complete line with the same safe area for Windows and macOS fonts."""
+    words = text.split()
+    if not words:
+        return 0, []
+    longest=max(_wide_width(s) for s in words)
+    for size in range(maximum, 11, -1):
+        limit = width / size
+        # Smaller display type is preferable to breaking an ordinary word.
+        if size>34 and longest>limit:
+            continue
+        rows, row = [], ''
+        for word in words:
+            if row and _wide_width(row+' '+word) > limit:
+                rows.append(row)
+                row = ''
+            # A long unbroken model number still belongs in the frame.
+            while _wide_width(word) > limit:
+                end = next(i for i in range(1,len(word)+1) if _wide_width(word[:i]) > limit)-1
+                rows.append(word[:end])
+                word = word[end:]
+            row = (row+' '+word).strip()
+        if row:
+            rows.append(row)
+        if maximum>50 and len(rows)>2 and len(text)<=26 and size>48:
+            continue
+        if len(rows)*size <= height:
+            return size, rows
+    raise RuntimeError('横版字幕过长，请缩短文字。')
+
+
+def _wide_copy(start, stop, p, record, index, count, reverse, dark, accent):
+    """A separate, title-safe column leaves the full visual pane unobstructed."""
+    x = 804 if reverse else 76
+    width = 410 if reverse else 470
+    ink, soft, rail = ('FAFBFC','CAD4DE','465565') if dark else ('17202B','465360','D1D7DC')
+    def words(text,y,size,tone,bold=True,motion=False):
+        face='Hiragino Sans' if re.search('[\u3000-\u9fff]',text) else 'Helvetica Neue'
+        pose = rf'\move({x},{y+14},{x},{y},0,240)' if motion else rf'\pos({x},{y})'
+        tags = pose+rf'\fn{face}\fs{size}\b{700 if bold else 400}'+color(tone)
+        return line(start,stop,tags,text,3)
+    def bar(left,y,w,h,tone):
+        return line(start,stop,rf'\pos({left},{y})\p1'+color(tone),rect(w,h),2)
+
+    name=clean(p.get('name'),120).upper()
+    top_size, top = _wide_wrap(name,width,65,24)
+    result=''.join(words(s,62+j*top_size,top_size,ink) for j,s in enumerate(top))
+    title = clean(record['headline'],120)
+    subtitle = clean(record.get('subtitle',''),120)
+    size, rows = _wide_wrap(title,width,247 if subtitle else 330,85)
+    small, extra = _wide_wrap(subtitle,width,122,32)
+    y = 357 - (len(rows)*size + len(extra)*small + (28 if extra else 0))//2
+    result += bar(x,y-31,65,7,accent)
+    for row in rows:
+        result += words(row,y,size,ink,motion=True)
+        y+=size
+    for j,row in enumerate(extra):
+        result += words(row,y+25+j*small,small,soft,False,True)
+    result += words(f'{index+1:02d}   /   {count:02d}',613,23,soft)
+    span = width - 108
+    result += bar(x+108,624,span,3,rail)
+    result += bar(x+108,624,round(span*(index+1)/count),3,accent)
+    return result
+
+
+def _wide_plan(product,model,campaign,previous=None):
+    if previous is not None:
+        # Keep approved framing, copy and timing on a channel-only revision.
+        return [dict(shot) for shot in previous]
+    cuts=plan(product,model,True,'',campaign=campaign)
+    used={item['file'] for item,*_ in cuts if item}
+    alternate=next((pic for pic in product['images'] if pic.get('role')=='product'
+                    and pic['file'] not in used and not lifestyle(pic)),None)
+    records=[]
+    cursor=0
+    for i,(item,n,title,tag,zoom) in enumerate(cuts):
+        first, last = i==0, i==len(cuts)-1
+        if i==len(cuts)-2 and alternate and item and item==cuts[-1][0]:
+            item=alternate
+        role = item.get('role','product') if item else '3d'
+        subtitle = campaign['subline'] if first else tag
+        if last or subtitle==title:
+            subtitle=''
+        # Allow time to read longer hooks and the supporting sentence. A 24-image
+        # turntable always runs for exactly two seconds without repeating its seam.
+        if item:
+            n=max(n+8, min(168, 35+6*(len(title.split())+len(subtitle.split()))))
+        record=dict(source=item['file'] if item else SEQUENCE, start=cursor/FPS,
+                    end=(cursor+n)/FPS, headline=title, shot=tag, subtitle=subtitle,
+                    role=role, method=campaign['method'], layout='landscape')
+        if zoom!=1:
+            record['zoom']=zoom
+        if first:
+            record['hook']=title
+        elif last:
+            record['cta']=title
+        elif title==campaign['headline']:
+            record['campaignTitle']=True
+        records.append(record)
+        cursor+=n
+    return records
+
+
+def _wide_orbit(start, stop, accent):
+    """Backlight and a turning outline on the studio wall, behind the real mesh."""
+    lines=[]
+    disc='m 0 310 b 0 -103 620 -103 620 310 620 723 0 723 0 310'
+    for j in range(28):
+        scale=146-4*j
+        lines.append(line(start,stop,rf'\an5\pos(906,346)\fscx{scale}\fscy{scale}\p1\1a&HF7&'
+                          +color('B9CCE2'),disc))
+    stroke=color(accent).replace(r'\1c',r'\3c')
+    for i in range(3):
+        angle=6+8*i
+        lines.append(line(start,stop,rf'\an5\pos(906,367)\frz{angle}\fscy35\t(0,2000,\frz{angle-32})'
+                          +r'\p1\bord2\1a&HFF&\3a&H65&'+stroke,disc))
+    return ''.join(lines)
+
+
+def _wide_stage(product, shot, item, index, count, frames, dark, paper):
+    """Return native 16:9 camera framing. Only intentional detail shots crop the product."""
+    orbit = item is None
+    detail = not orbit and 0<index<count-1 and (shot['role']=='detail' or shot.get('zoom',1)>1)
+    scene = not orbit and item['_mode']=='photo' and (shot['role'] in ('scene','model') or detail)
+    reverse = bool(detail and index%2 or scene and index%2)
+    # New shots alternate the position of copy. A revision inherits that decision.
+    reverse = shot.setdefault('copySide','right' if reverse else 'left')=='right'
+    pace = f'cos(PI*n/{frames})'
+    move = (1 if index%2 else -1)
+    pane = 736 if reverse else 708
+    center = pane//2 if reverse else 1280-pane//2
+    x,y = f'{center}-w/2+{move}*14*{pace}', '(H-h)/2'
+    crop = False
+    if orbit:
+        scale = 'scale=706:706:force_original_aspect_ratio=decrease:flags=lanczos,fps=24'
+        return dark,scale,'906-w/2',y,False,True,''
+    bg = item.get('_flat') or paper
+    on_dark = item.get('_dark',False)
+    if (detail or scene) and not wide_subject(item) and item['_mode']!='cutout':
+        # These two original renders have known optical centres. Move in on
+        # the nozzle and rear grille, rather than the centre of the handle.
+        target = {'nozzle':(.39,.30),'rear':(.57,.30)}.get(item.get('view')) if product.get('modelType')=='jetfan' else None
+        if target:
+            scale='scale=1320:1320:force_original_aspect_ratio=increase:flags=lanczos'
+            x=f'{center}-w*{target[0]}+{move}*19*{pace}'
+            y=f'16-h*{target[1]}+H/2'
+        else:
+            scale=f'scale={pane+60}:768:force_original_aspect_ratio=increase:flags=lanczos'
+        crop=True
+    else:
+        # Hero photos and wide subjects keep their native aspect and endpoints.
+        scale=f'scale={pane-30}:696:force_original_aspect_ratio=decrease:flags=lanczos'
+    # A separate opaque copy panel masks the overflow of a deliberate macro.
+    panel=''
+    if crop:
+        on_dark = bool(reverse or scene)
+        ink = dark if on_dark else paper
+        px = pane if reverse else 0
+        panel = f',drawbox=x={px}:y=0:w={1280-pane}:h=720:color=0x{ink}:t=fill'
+    return bg,scale,x,y,reverse,on_dark,panel
+
+
+def compose_landscape(ffmpeg,folder,p,model,trends,*,campaign,previous=None,style=None):
+    """Produce a separate silent YouTube master directly from local product assets.
+
+    The optional opener belongs to the vertical cuts. No portrait opener or
+    rendered short is used as input to the landscape storyboard.
+    """
+    folder=Path(folder).resolve()
+    if not campaign or campaign.get('method') not in ('problem','scene','demo'):
+        raise ValueError('横版制作需要有效的营销文件。')
+    if style is not None and style not in STYLES:
+        raise ValueError('未知的短片创意。')
+    photos={pic['file']:pic for pic in p['images']}
+    model=bool(model and all((folder/(SEQUENCE%i)).is_file() for i in range(1,25)))
+    shots=_wide_plan(p,model,campaign,previous)
+    if not 2<=len(shots)<=20:
+        raise RuntimeError('横版分镜清单不完整。')
+    dark,paper,accent=palette(p)
+    if p.get('modelType')=='jetfan':
+        dark,paper,accent='17212C','F3F4F5','FF742E'
+    inputs,filters=[],[]
+    titles=backdrop=WIDE_BASE
+    appearances={}
+    cursor=0
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        wd=Path(tmp)
+        for i,shot in enumerate(shots):
+            start,stop=shot['start'],shot['end']
+            n=round(stop*FPS)-cursor
+            if abs(start*FPS-cursor)>.001 or n<=0 or stop>120:
+                raise RuntimeError('横版分镜时间异常。')
+            source=shot['source']
+            item=photos.get(source)
+            if source==SEQUENCE and model:
+                if n!=48 or any((folder/(SEQUENCE%j)).resolve()!=folder/(SEQUENCE%j) for j in range(1,25)):
+                    raise RuntimeError('转台帧路径或时长异常。')
+                inputs+=['-threads','1','-framerate','12','-start_number','1','-i',str(folder/SEQUENCE)]
+                backdrop+=_wide_orbit(start,stop,accent)
+            elif item and re.fullmatch(r'images/[A-Za-z0-9][A-Za-z0-9_.-]{0,126}\.(?:png|jpe?g|webp)',source,re.I):
+                path=folder/source
+                if not path.is_file() or path.resolve()!=path:
+                    raise RuntimeError('横版缺少本地商品图片。')
+                if source not in appearances:
+                    appearances[source]=inspect(ffmpeg,path)
+                item={**item,**appearances[source]}
+                inputs+=['-threads','1','-i',str(path)]
+            else:
+                raise RuntimeError('横版分镜仅能使用本项目的商品图或转台。')
+            bg,scale,x,y,reverse,on_dark,panel=_wide_stage(p,shot,item,i,len(shots),n,dark,paper)
+            titles+=_wide_copy(start,stop,p,shot,i,len(shots),reverse,on_dark,accent)
+            filters.append(f'[{i}:v]{scale},format=rgba,setsar=1[v{i}]')
+            base=f'color=c=0x{bg}:s=1280x720:r={FPS}:d={(n+1)/FPS},format=rgba'
+            if item is None:
+                base+=f',setpts=PTS+{start}/TB,ass=wall.ass,setpts=PTS-STARTPTS'
+            filters.append(base+f'[base{i}]')
+            filters.append(f"[base{i}][v{i}]overlay=x='{x}':y='{y}':format=auto{panel},"
+                           f'format=yuv420p,trim=end_frame={n},setpts=PTS-STARTPTS[o{i}]')
+            cursor+=n
+        (wd/'wall.ass').write_text(backdrop,encoding='utf-8')
+        (wd/'titles.ass').write_text(titles,encoding='utf-8')
+        filters.append(''.join(f'[o{i}]' for i in range(len(shots)))+
+                       f'concat=n={len(shots)}:v=1:a=0,ass=titles.ass,setsar=1,format=yuv420p[master]')
+        movie=wd/'YouTube.mp4'
+        ff(ffmpeg,['-filter_complex_threads','3',*inputs,'-filter_complex',';'.join(filters),
+            '-map','[master]','-an','-frames:v',str(cursor),'-c:v','libx264','-threads','3',
+            '-crf','17','-preset','veryfast','-movflags','+faststart',str(movie)],wd)
+        ff(ffmpeg,['-xerror','-threads','2','-i',str(movie),'-f','null','-'],wd)
+        samples='+'.join('eq(n\\,%d)'%int((s['start']+s['end'])*FPS/2) for s in shots)
+        cols=3 if len(shots)%3==0 else 2
+        tile=f'{cols}x{math.ceil(len(shots)/cols)}'
+        ff(ffmpeg,['-filter_threads','2','-threads','1','-i',str(movie),'-vf',
+                   f'select={samples},scale=384:216,tile={tile}','-frames:v','1','-q:v','2',
+                   str(wd/'YouTube-check.jpg')],wd)
+        (wd/'YouTube-shots.json').write_text(json.dumps(shots,indent=2,ensure_ascii=False),encoding='utf-8')
+        for name in ('YouTube-shots.json','YouTube-check.jpg','YouTube.mp4'):
+            (wd/name).replace(folder/name)
+    return 'YouTube.mp4'

@@ -252,3 +252,65 @@ def write(ff, folder, product, data):
             (wd/name).replace(folder/name)
     return dict(campaign=BRIEF, method=data['method'], posters=dict(POSTERS),
                 evidence=evidence(data), posterSources=origins, campaignHashes=hashes)
+
+
+def write_post(folder, product, brief, market):
+    """Rebuild the portable social draft from validated copy and this job's two posters."""
+    from html import escape
+    from base64 import b64encode
+    folder = Path(folder)
+    brief = validate(brief)
+    name = reels.clean(product['name'], 92)
+    fields = [brief[k] for k in ('hook','subline','cta')]
+    # Preserve the merchant's approved wording, with no guessed specifications or tags.
+    if not any(name.lower() in line.lower() for line in fields):
+        fields[1] = name + '\n' + fields[1]
+    text = '\n\n'.join(dict.fromkeys(fields))
+    text_file = folder/'图文帖.txt'
+    page_file = folder/'图文帖.html'
+    if any(f.exists() or f.is_symlink() for f in (text_file,page_file)):
+        raise ValueError('图文文件已存在，另选一个新目录。')
+    pictures = []
+    for ratio, file in POSTERS.items():
+        path = folder/file
+        if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size < 12*1024*1024:
+            raise ValueError('图文帖缺少对应的商品海报。')
+        body = path.read_bytes()
+        if not body.startswith(b'\xff\xd8\xff'):
+            raise ValueError('请检查配图的 JPEG 格式。')
+        uri = 'data:image/jpeg;base64,'+b64encode(body).decode('ascii')
+        label = '信息流 · 4∶5' if ratio=='4:5' else '故事 · 9∶16'
+        pictures.append(f'<figure><img src="{uri}" alt="{escape(name)} {ratio}">'
+                        f'<figcaption>{label}<a href="{file}" download="{file}">下载图片 ↓</a></figcaption></figure>')
+    warning = ('三维概念样机，仅供内部选题和打样讨论。' if product.get('concept') else
+               '发布前核对实物、图片授权与商品信息。')
+    doc = """<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>图文帖 · 内部草稿</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f5;color:#172f30;font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main{max-width:1080px;margin:0 auto;padding:30px 5vw}header,figcaption,.tools,aside{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{padding-bottom:18px;border-bottom:1px solid #cedbd6}small,aside,p{font-size:13px;color:#536763}h1{font-size:clamp(25px,4vw,42px);letter-spacing:-.035em;line-height:1.2;overflow-wrap:anywhere;margin:20px 0}
+section{display:grid;grid-template-columns:1.22fr 1fr;gap:28px;align-items:start}.photos{display:grid;grid-template-columns:1.42fr 1fr;gap:14px}figure{margin:0;min-width:0}img{display:block;width:100%;border-radius:12px}
+figcaption{padding:10px 0;font-size:13px}a{color:#065d56;text-underline-offset:3px}article{background:white;border-radius:16px;border:1px solid #dce7e2;padding:20px}
+textarea{display:block;width:100%;font:16px/1.5 -apple-system,sans-serif;margin:12px 0;padding:14px;color:inherit;background:#fafbf9;border:1px solid #cedbd6;border-radius:10px;resize:vertical}
+button{cursor:pointer;border:none;border-radius:9px;font:inherit;font-weight:600;background:#08796d;color:#fff;padding:10px 16px}button+button{background:#eaf4ef;color:#15574e}.tools{justify-content:start;margin-top:14px}output{font-size:13px;color:#14694c}p{margin:18px 0 0}
+@media(max-width:790px){section{grid-template-columns:1fr;gap:10px}main{max-width:560px;padding:18px}article{padding:15px}.photos{gap:10px}}
+</style><main>"""
+    doc += f'<header><b>图文帖　/　英文</b><small>{escape(market)}　·　待审核，未发布</small></header>'
+    doc += f'<h1>{escape(name)}</h1><section><div class="photos">'+''.join(pictures)+'</div>'
+    doc += '<article><label for="post"><b>帖子正文</b></label><textarea spellcheck="true" lang="en" rows="10" id="post">'+escape(text)+'</textarea>'
+    doc += '<aside><span>仅在此页编辑，下载后保留</span><span id="count"></span></aside>'
+    doc += '<div class="tools"><button id="copy">复制正文</button><button id="save">下载文字稿</button></div><output id="msg" aria-live="polite"></output>'
+    doc += '<p>'+warning+' 挑选一种尺寸发布。可在 Instagram 或 Facebook 使用信息流图，也可配竖版故事图。</p></article></section></main>'
+    doc += """<script>
+const t=document.querySelector('#post'),o=document.querySelector('#msg');
+document.querySelectorAll('figure').forEach(f=>{f.querySelector('a').href=f.querySelector('img').src});
+function update(){document.querySelector('#count').textContent=Array.from(t.value).length+' 字符';o.textContent=''}
+t.addEventListener('input',update);update();
+document.querySelector('#copy').onclick=async()=>{try{await navigator.clipboard.writeText(t.value);o.textContent='已复制正文'}catch{t.select();o.textContent='已选中文字，请按 ⌘C 或 Ctrl+C'}};
+document.querySelector('#save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t.value],{type:'text/plain;charset=utf-8'}));a.download='Social-post.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)};
+</script></html>"""
+    text_file.write_text(text+'\n',encoding='utf-8')
+    page_file.write_text(doc,encoding='utf-8')
+    return dict(post=page_file.name, postCopy=text_file.name, postImages=dict(POSTERS))

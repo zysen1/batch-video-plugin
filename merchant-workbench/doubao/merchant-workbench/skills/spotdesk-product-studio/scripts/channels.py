@@ -303,11 +303,12 @@ def revision_calendar(path, channel, hook=None, cta=None, first=None, old_cta=No
             or header[9:12]!=['标题或封面短句','简介','首条评论']
             or any(len(row)!=len(header) for row in rows)):
         raise ValueError('原七天表列名或行数不完整，请选择原始项目目录。')
-    selected = 'YouTube Shorts' if channel=='youtube' else 'TikTok'
+    yt_label='YouTube' if any(r[5]=='YouTube' and r[8]=='YouTube.mp4' for r in rows) else 'YouTube Shorts'
+    selected = yt_label if channel=='youtube' else 'TikTok'
     for i,row in enumerate(rows):
         if first:
             row[0]=(first+timedelta(days=i)).isoformat()
-    for platform in ('YouTube Shorts','TikTok'):
+    for platform in (yt_label,'TikTok'):
         post=next((row for row in rows if row[5]==platform and row[8]),None)
         if post is None:
             raise ValueError('原七天表缺少 '+platform+' 的成片任务。')
@@ -325,7 +326,7 @@ def revision_calendar(path, channel, hook=None, cta=None, first=None, old_cta=No
     return header,rows
 
 
-def write(out:Path, product:dict, trends:dict, market:str, films:dict=None, *, calendar=None, campaign=None):
+def write(out:Path, product:dict, trends:dict, market:str, films:dict=None, *, calendar=None, campaign=None, bundle=False):
     """Write two local files for a single product. Missing media stays pending."""
     out=Path(out)
     out.mkdir(parents=True,exist_ok=True)
@@ -341,17 +342,18 @@ def write(out:Path, product:dict, trends:dict, market:str, films:dict=None, *, c
     url = _link(product.get('url'))
     source = f'[核对商品页]({url})' if url else '请补充公开商品页后再发布'
     n_images = len(product.get('images') or [])
+    yt_label='YouTube' if bundle else 'YouTube Shorts'
     creative = _creative(name,category,color,market,product.get('images') or [])
     date,zone=_local_today(market)
     if calendar:
         _,rows=calendar
-        for key,platform in [('youtube','YouTube Shorts'),('tiktok','TikTok')]:
+        for key,platform in [('youtube',yt_label),('tiktok','TikTok')]:
             post=next(row for row in rows if row[5]==platform and row[8])
             creative[key]=tuple(text.replace('```','ˋˋˋ') for text in post[9:12])
         date=datetime.strptime(rows[0][0],'%Y-%m-%d').date()
         zone=_md(_line(rows[0][1],64))
     if campaign:
-        for key,platform in [('youtube','YouTube Shorts'),('tiktok','TikTok')]:
+        for key,platform in [('youtube',yt_label),('tiktok','TikTok')]:
             title=campaign['hook']
             description=campaign['subline']+' '+campaign['cta']
             if key=='youtube' and len(name)+len(title)<=97 and name.lower() not in title.lower():
@@ -372,6 +374,10 @@ def write(out:Path, product:dict, trends:dict, market:str, films:dict=None, *, c
         f'[打开 YouTube Studio]({STUDIO})，切到正确频道，选择“创建 → 上传视频”。分别粘贴标题和简介，'
         '检查竖屏预览、受众和披露设置，先选私享。Shorts 简介和评论里的网址不可点击，商品入口请放在频道资料中。',
         f'[官方上传说明]({YOUTUBE_HELP}) · [频道链接规则]({LINK_HELP})',yt,creative['youtube'])
+    if bundle:
+        yt_block = _post('YouTube · 16∶9 横屏',
+            f'[打开 YouTube Studio]({STUDIO})，核对频道、标题、简介和披露设置。先选私享并核对宽屏画面。',
+            '仅使用经过确认的商品链接。',yt,creative['youtube'])
     notes = f"""# {label}
 
 {_md(market)} · 英文发布草稿 · **未发布** · {source}
@@ -397,6 +403,9 @@ def write(out:Path, product:dict, trends:dict, market:str, films:dict=None, *, c
 - 频道共用链接只能看汇总流量。只有单独可核对的订单才填到单条视频，播放量不能代替销量。
 - {creative['next']}
 """
+    if bundle:
+        notes=notes.replace('YouTube Shorts 先看继续观看和新增订阅','YouTube 横屏先看平均观看时长和新增订阅')
+        notes+='\n## 图文帖\n\n[查看配图、修改文案并下载](图文帖.html)　[纯文字](图文帖.txt)\n'
     md.write_text(notes,encoding='utf-8')
     story = visual_story(product.get('images') or []) if category=='other' else category
     checks = {
@@ -408,18 +417,27 @@ def write(out:Path, product:dict, trends:dict, market:str, films:dict=None, *, c
         'backpack': ('核对实际容量和尺寸','整理装包清单提问','记录买家询问的电脑尺寸'),
         'garment': ('核对尺码表和颜色','摘录尺码与版型问题','统计最常问的试穿角度'),
         'headphones': ('核对款式与佩戴方式','整理佩戴舒适度提问','记录实机试听需求'),
-    }.get(story,('核对商品页','摘录一条真实买家问题','查看继续观看和新增订阅'))
+    }.get(story,('核对商品页','摘录一条真实买家问题',
+                 '查看平均观看时长和新增订阅' if bundle else '查看继续观看和新增订阅'))
     tasks=[
         ('双渠道',checks[0]+'，确认素材授权和主页入口',url,'','','',''),
         ('TikTok','确认账号和披露，审批后手动上传' if tt else '先制作 TikTok 视频，再提交审批',
          TIKTOK,tt,*creative['tiktok']),
-        ('YouTube Shorts','私享预览并审批，确认后手动发布' if yt else '先制作 Shorts 视频，再提交审批',
+        (yt_label,'私享预览并审批，确认后手动发布' if yt else '先制作 YouTube 视频，再提交审批',
          STUDIO,yt,*creative['youtube']),
         ('TikTok','发布满 48 小时后记数据，'+checks[1],TIKTOK,tt,'','',''),
-        ('YouTube Shorts','发布满 48 小时后记数据，'+checks[2],STUDIO,yt,'','',''),
+        (yt_label,'发布满 48 小时后记数据，'+checks[2],STUDIO,yt,'','',''),
         ('双渠道',creative['next'],'','','','',''),
         ('双渠道','在各平台内对照上一条同长度视频，选定下周要测试的开头','','','','',''),
     ]
+    if bundle:
+        tasks[5]=('Instagram 图文','检查配图、首句和互动问题，按审核结果安排发布','','图文帖.html',
+                  campaign['headline'] if campaign else '',campaign['subline'] if campaign else '',
+                  campaign['cta'] if campaign else '')
+        if calendar and campaign:
+            for row in calendar[1]:
+                if row[5]=='Instagram 图文' and row[8]=='图文帖.html':
+                    row[9:12]=[_csv(x) for x in tasks[5][4:7]]
     header=['建议日期','时区','市场','商品','颜色','平台','任务','操作入口','成片文件','标题或封面短句','简介',
             '首条评论','状态','实发时间','公开链接','播放量','平均观看秒数','继续观看比例','点赞数','有效评论数',
             '新增关注或订阅','可核对归因订单','买家原话','下一步']

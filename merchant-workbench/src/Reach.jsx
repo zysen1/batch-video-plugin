@@ -108,8 +108,8 @@ export default function Reach({
     field = useRef(),
     initial = useRef(!product.trim()),
     [manualCopy, markCopy] = useState(false),
-    [custom, more] = useState(false),
-    [list, batch] = useState(!!draft.sites)
+    [custom, more] = useState(false)
+  const list = draft.listOpen ?? !!draft.sites
   const { platform, method, days, amount, sites, audience, pitch, brand: company } = draft
   const edit = (patch) => {
     change({ ...draft, ...patch })
@@ -122,7 +122,6 @@ export default function Reach({
     fail('')
     review('')
     more(false)
-    batch(!!sites)
     detail(false)
   }
   const onAction = async (kind, peek = false) => {
@@ -137,7 +136,7 @@ export default function Reach({
       }
       await submit(
         text,
-        { campaign: '热门营销 · 图和视频', research: '海外案例调研', leads: '开发客户' }[kind],
+        { campaign: draft.includeLeads ? '营销素材与客户开发' : '热门营销 · 横竖视频与图文', research: '海外热点调研', leads: '开发客户' }[kind],
       )
     } catch (e) {
       fail(e.message)
@@ -214,11 +213,11 @@ export default function Reach({
             }}
             noValidate
           >
-            <h1>{leads ? '找海外客户，写开发信' : '把热门案例变成商品素材'}</h1>
+            <h1>{leads ? '找海外客户，写开发信' : '把海外热点变成商品素材'}</h1>
             <p>
               {leads
-                ? '核对企业官网的公开商务邮箱，为每家客户起草一封邮件。'
-                : '分析海外同类商品的推广手法，生成两条短视频和两张海报。'}
+                ? '找匹配的经销商，核对官网联系方式，逐家写信并跟进。'
+                : '按产品查海外热点，生成横屏视频、竖屏短片和图文帖。'}
             </p>
             <fieldset disabled={waiting}>
               <label className="rfield">
@@ -284,7 +283,7 @@ export default function Reach({
                   <>
                     <Selector
                       label="参考平台"
-                      options={sources.map((x) => [x, x])}
+                      options={sources.map((x) => [x, x === '跨平台' ? '全部 6 个平台' : x])}
                       value={platform}
                       set={(value) => edit({ platform: value })}
                     />
@@ -297,15 +296,18 @@ export default function Reach({
                   </>
                 )}
               </div>
+              {!leads && platform==='跨平台' && (
+                <div className="reachNetworks" aria-label="所选平台">
+                  {sources.slice(1,7).map(name=><button type="button" key={name} onClick={()=>edit({platform:name})}
+                    title={'只查 '+name} aria-label={'只查 '+name}>{name}</button>)}
+                </div>
+              )}
               {leads && (
                 <div className="rangeLine">
                   <button
                     type="button"
                     aria-expanded={list}
-                    onClick={() => {
-                      batch(!list)
-                      fail('')
-                    }}
+                    onClick={() => edit({ listOpen: !list })}
                   >
                     {list ? <Minus size={15} /> : <Plus size={15} />}已有客户官网
                   </button>
@@ -383,6 +385,13 @@ export default function Reach({
                   </label>
                 </div>
               )}
+              {!leads && (
+                <label className="withLeads">
+                  <input type="checkbox" checked={!!draft.includeLeads}
+                    onChange={(e)=>edit({ includeLeads:e.target.checked })}/>
+                  同时找最多 10 家客户并写开发信
+                </label>
+              )}
               {error && (
                 <p role="alert" className="error">
                   {error}
@@ -390,7 +399,7 @@ export default function Reach({
               )}
               <div className="reachActions">
                 <button className="solid" type="submit">
-                  {waiting ? '提交中…' : leads ? '找客户并写开发信' : '生成视频和海报'}
+                  {waiting ? '提交中…' : leads ? '找客户并写开发信' : draft.includeLeads ? '生成素材并开发客户' : '生成横竖视频和图文'}
                   <ArrowRight size={17} />
                 </button>
                 <button
@@ -398,17 +407,17 @@ export default function Reach({
                   className="altAction"
                   onClick={() => onAction(leads ? 'leads' : 'research', leads)}
                 >
-                  {leads ? '预览任务' : '只查案例'}
+                  {leads ? '预览任务' : '只查热点'}
                 </button>
               </div>
             </fieldset>
             <p className="reachTip">
               {leads
-                ? '附官网来源和跟进建议。只写草稿，不发送。'
+                ? '可改信、记录进度、导出名单。只写草稿，不发送。'
                 : (market === 'DE' || market === 'JP' ? '素材内为英文，另附当地语言文案。' : '') +
                   (product.trim() && !/^https:\/\//i.test(product.trim())
                     ? '仅填品类会制作内部样稿。推广自己的款式请贴商品链接。'
-                    : '查不到近期热度依据时，会标注为测试方向。')}
+                    : '按需联网查原帖，缺少可核实的数据时标注为测试方向。')}
             </p>
           </form>
           {leads ? (

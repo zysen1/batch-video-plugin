@@ -2,6 +2,10 @@
 import contextlib
 import csv
 import io
+import html
+import re
+import shutil
+import subprocess
 import json
 import sys
 import tempfile
@@ -364,6 +368,66 @@ class ProspectsTest(unittest.TestCase):
             table=list(csv.DictReader(fp))
         self.assertEqual(table[0]['公司'],"'=FORMULA()")
         self.assertEqual(table[0]['开发信正文'],result['companies'][0]['body'])
+
+    def follow_page(self):
+        self.net[HOME]=(200,'<p>sales@example.org</p>')
+        self.net['https://blocked.example.org/robots.txt']=(404,'')
+        self.net['https://blocked.example.org/']=(403,'')
+        report=self.collect(payload(companies=[dict(COMPANY,name='=FORMULA()',reason='x & "y"'),
+                          dict(COMPANY,name='Blocked',url='https://blocked.example.org/')]))
+        return report,(self.dest/'打开客户.html').read_text()
+
+    def test_follow_up_controls_do_not_enable_outreach_or_storage(self):
+        report,page=self.follow_page()
+        self.assertIn('导出全部客户 CSV',page)
+        self.assertEqual(page.count('<details><summary>跟进记录'),2)
+        self.assertIn('<select class="stage" disabled><option>暂停联系</option></select>',page)
+        self.assertEqual(page.count('class="draft"'),1)
+        self.assertEqual(page.count('class="notes"'),2)
+        self.assertFalse(report['sent'])
+        for token in ('fetch(', 'localStorage', 'sessionStorage', 'indexedDB', 'mailto:', 'XMLHttpRequest'):
+            self.assertNotIn(token,page)
+
+    @unittest.skipUnless(shutil.which('node'),'Node is optional for testing the embedded CSV exporter')
+    def test_export_edited_drafts_hidden_rows_and_formula_guard(self):
+        report,page=self.follow_page()
+        records=[html.unescape(raw) for raw in re.findall('data-record="([^"]+)"',page)]
+        self.assertEqual(len(records),2)
+        self.assertEqual(json.loads(records[0])['匹配理由'],'x & "y"')
+        # Exercise the actual offline script without opening a browser or writing a download.
+        harness=r"""
+const source=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+const ui={'#query':{value:'hidden'},'select':{value:''},'#total':{},'#download':{},'#exportNote':{}};
+const records=source.map((record,i)=>{
+ const fields={'aside':{textContent:'Company'},'.notes':{value:'\u200B＋1'},'.stage':{value:'已回复'},
+  '.subject':{value:'\t=1+1'},'.draft':{value:'Line one, "two"\n=not a new cell'},'.copy':{},'output':{}};
+ return {dataset:{record,status:i?'restricted':'email'},querySelector:key=>fields[key]};
+});
+const document={querySelectorAll:()=>records,querySelector:key=>ui[key]};
+"""
+        exercise=r"""
+if(cards.some(c=>!c.hidden))throw Error('filter failed');
+for(const v of [' =1','+1','-1','@test','\t＝2','\u200b－3','\n＠a']){
+ if(csvCell(v)[1]!=="'") throw Error('unguarded formula prefix');
+}
+process.stdout.write(followCsv(cards));
+"""
+        source=harness+page.split('<script>')[1].split('</script>')[0]+exercise
+        result=subprocess.run(['node','-e',source],input=json.dumps(records).encode(),
+                              capture_output=True,timeout=10,check=True)
+        self.assertTrue(result.stdout.startswith(b'\xef\xbb\xbf'))
+        reader=csv.DictReader(io.StringIO(result.stdout.decode('utf-8-sig'),newline=''))
+        first,locked=list(reader)
+        self.assertEqual(reader.fieldnames,[*p.CSV_FIELDS,'跟进状态','下一步备注'])
+        self.assertEqual(first['公司'],"'=FORMULA()")
+        self.assertEqual(first['开发信主题'],"'\t=1+1")
+        self.assertEqual(first['开发信正文'],'Line one, "two"\n=not a new cell')
+        self.assertEqual(first['跟进状态'],'已回复')
+        self.assertEqual(first['下一步备注'],"'\u200B＋1")
+        self.assertEqual(locked['跟进状态'],'暂停联系')
+        self.assertEqual(locked['核对状态'],report['companies'][1]['label'])
+        for key in ('开发信正文','开发信主题','优先邮箱'):
+            self.assertFalse(locked[key])
 
     def test_input_limits_and_existing_output(self):
         for bad in [payload(market='CA'),payload(pitch=''),payload(companies=[]),payload(companies=[COMPANY]*51),

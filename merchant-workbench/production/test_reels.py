@@ -36,6 +36,18 @@ class ReelsTest(unittest.TestCase):
             self.assertNotRegex(str(shots),r'360|EVERY ANGLE|ALL ANGLES')
             self.assertTrue(all(s[1]>=24 for s in shots))
 
+    def test_nozzle_first_keeps_colour_clear_of_name_during_reveal(self):
+        p=dict(name='Turbo Jet Fan Concept',color='Graphite',category='other')
+        shot=(photo('nozzle','detail'),50,'Dust in keyboard gaps or car vents?','',1)
+        for yt in (False,True):
+            _,_,tags=reels.graphic(0,2,shot,0,5,p,yt,exact=True)
+            name=next(t for t in tags.splitlines() if 'Turbo Jet Fan Concept' in t)
+            shade=next(t for t in tags.splitlines() if 'Graphite' in t)
+            reveal=int(re.search(r'\\move\(48,(\d+)',name)[1])
+            small=int(re.search(r'\\pos\(48,(\d+)',shade)[1])
+            self.assertGreaterEqual(small-reveal,48)
+            self.assertLessEqual(small+30,1110)
+
     def test_sparse_or_unknown_product_no_invented_claims(self):
         p={'name':'Studio object','category':'other','images':[photo('one')]*2}
         shots=reels.plan(p,False,True,'')

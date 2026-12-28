@@ -14,6 +14,7 @@ else:
     import channels, reels, review, creatives
 
 CLIPS = {'tiktok': 'TikTok.mp4', 'youtube': 'YouTube-Shorts.mp4'}
+BUNDLE = {**CLIPS, 'youtube':'YouTube.mp4'}
 SEQUENCE = 'model/frames/%04d.png'
 IMAGE = re.compile(r'images/[a-zA-Z0-9][a-zA-Z0-9_.-]{0,126}\.(?:png|jpe?g|webp)', re.I)
 MB = 1024*1024
@@ -178,8 +179,10 @@ def run(source,destination,channel,tools,*,hook=None,cta=None,start_date=None,ca
     report=_json(src,'report.json')
     product=_json(src,'product.json')
     trends=_json(src,'trends.json')
+    bundle=isinstance(report,dict) and report.get('bundle') is True
+    clips=BUNDLE if bundle else CLIPS
     if (not all(isinstance(doc,dict) for doc in (product,trends,report))
-            or report.get('clips')!=CLIPS or not product.get('name')
+            or report.get('clips')!=clips or not product.get('name')
             or report.get('product')!=product['name'] or not isinstance(report.get('model'),bool)
             or not isinstance(report.get('market'),str)):
         raise ValueError('请指定已有两条成片和完整制作记录的项目目录。')
@@ -193,12 +196,12 @@ def run(source,destination,channel,tools,*,hook=None,cta=None,start_date=None,ca
         if not brief:
             _carry_campaign(src,work,report)
         timelines={}
-        for key,movie in CLIPS.items():
+        for key,movie in clips.items():
             stem=movie[:-4]
             manifest=stem+'-shots.json'
             timelines[key]=_timeline(_json(src,manifest),images,report['model'])
             style=report.get('style')
-            expected=reels.opening_spec(style,report['model'],key=='youtube') if style else None
+            expected=reels.opening_spec(style,report['model'],key=='youtube') if style and not (bundle and key=='youtube') else None
             if timelines[key][0].get('opener')!=expected:
                 raise ValueError('原项目的开场创意与分镜不一致。')
             if not brief and (key!=channel or not (hook or cta)):
@@ -214,18 +217,28 @@ def run(source,destination,channel,tools,*,hook=None,cta=None,start_date=None,ca
             shots[-1].update(headline=cta,shot=cta,cta=cta)
         if brief:
             print('2/3 沿用原商品素材，制作双平台短片与两版海报',flush=True)
-            for key in CLIPS:
+            for key in clips:
+                if bundle and key=='youtube':
+                    reels.compose_landscape(ff,work,product,report['model'],trends,campaign=brief)
+                    continue
                 reels.compose(ff,work,product,key=='youtube',report['model'],trends,
                               style=report.get('style'),campaign=brief)
             report.update(creatives.write(ff,work,product,brief))
         elif hook or cta:
-            print('2/3 只重剪 '+CLIPS[channel]+'，沿用原镜头和时长',flush=True)
-            reels.compose(ff,work,product,channel=='youtube',report['model'],trends,
-                          previous=shots,style=report.get('style'))
+            print('2/3 只重剪 '+clips[channel]+'，沿用原镜头和时长',flush=True)
+            if bundle and channel=='youtube':
+                reels.compose_landscape(ff,work,product,report['model'],trends,
+                                        campaign=creatives.load(work/creatives.BRIEF),previous=shots)
+            else:
+                reels.compose(ff,work,product,channel=='youtube',report['model'],trends,
+                              previous=shots,style=report.get('style'))
         else:
             print('2/3 只调整排期，两条视频保持原样',flush=True)
         print('3/3 同步发布稿、七天表和审片页',flush=True)
-        channels.write(work,product,trends,report['market'],CLIPS,calendar=calendar,campaign=brief)
+        if bundle:
+            report.update(creatives.write_post(work,product,creatives.load(work/creatives.BRIEF),report['market']))
+        channels.write(work,product,trends,report['market'],clips,calendar=calendar,campaign=brief,
+                       **({'bundle':True} if bundle else {}))
         fields=[key for key,value in [('hook',hook),('cta',cta),('startDate',first),('campaign',brief)] if value]
         report['revision']=dict(channel=channel or 'both',hook=brief['hook'] if brief else shots[0].get('hook'),
                                 cta=brief['cta'] if brief else shots[-1].get('cta'),

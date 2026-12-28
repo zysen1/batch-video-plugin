@@ -434,8 +434,46 @@ async function campaign() {
       method: 'demo',
       pitch,
     },
-    '热门营销 · 图和视频',
+    '热门营销 · 横竖视频与图文',
   )
+}
+const combineLeads = (frame) =>
+  frame.getByRole('checkbox', { name: '同时找最多 10 家客户并写开发信', exact: true })
+async function campaignWithLeads() {
+  const frame = await reachPage()
+  const product = '折叠露营灯'
+  const pitch = '可折叠提手'
+  await button(frame, '客户开发').click()
+  await frame.getByLabel('商品名称或链接', { exact: true }).fill(product)
+  await frame.getByLabel('目标市场').selectOption('GB')
+  await frame.getByLabel('目标客户').fill('原名单专用渠道')
+  await frame.getByRole('button', { name: /品牌与卖点/ }).click()
+  await frame.getByLabel('品牌', { exact: true }).fill('PriorBrand')
+  await frame.getByLabel('商品卖点').fill(pitch)
+  await button(frame, '已有客户官网').click()
+  await frame.getByLabel('客户官网名单').fill('prior.example.org')
+  await button(frame, '热门营销').click()
+  assert.equal(await frame.getByLabel('商品名称或链接', { exact: true }).inputValue(), product)
+  assert.equal(await frame.getByLabel('目标市场').inputValue(), 'GB')
+  await button(frame, '只查 Reddit').click()
+  const combined = combineLeads(frame)
+  assert.equal(await combined.isChecked(), false)
+  await combined.check()
+  await button(frame, '生成素材并开发客户').waitFor()
+  await combined.uncheck()
+  await button(frame, '生成横竖视频和图文').waitFor()
+  await combined.check()
+  assert.deepEqual(await events('message'), [])
+  await button(frame, '生成素材并开发客户').click()
+  await assertReachSubmission(
+    frame,
+    { kind: 'campaign', product, pitch, market: 'GB', platform: 'Reddit', includeLeads: true },
+    '营销素材与客户开发',
+  )
+  const text = (await events('message'))[0].content[0].text
+  for (const term of ['--playbooks', '--bundle', '--prospects', '最多 10 家', '打开客户.html', pitch])
+    assert.ok(text.includes(term), '合并任务缺少 ' + term)
+  assert.doesNotMatch(text, /原名单专用渠道|PriorBrand|prior\.example\.org/)
 }
 async function research() {
   const frame = await reachPage()
@@ -444,15 +482,17 @@ async function research() {
   await frame.getByLabel('目标市场').selectOption('JP')
   await frame.getByLabel('参考平台').selectOption('TikTok')
   await frame.getByLabel('时间范围').selectOption('90')
-  await button(frame, '只查案例').click()
+  // Research remains a separate action even while the combined task is selected.
+  await combineLeads(frame).check()
+  await button(frame, '只查热点').click()
   await assertReachSubmission(
     frame,
     { kind: 'research', product, market: 'JP', platform: 'TikTok', days: 90 },
-    '海外案例调研',
+    '海外热点调研',
   )
   const text = (await events('message'))[0].content[0].text
   assert.match(text, /--playbooks/)
-  assert.doesNotMatch(text, /--campaign|--url|--prospects/)
+  assert.doesNotMatch(text, /--campaign|--bundle|--url|--prospects|同步客户开发/)
 }
 async function leads() {
   const frame = await reachPage()
@@ -494,12 +534,22 @@ async function leads() {
   await preview(fields)
   // Closing the list selects an independent market search. Hidden URLs must not leak.
   await button(frame, '已有客户官网').click()
-  await preview({ ...fields, sites: '', amount: 25 })
+  const marketOnly = { ...fields, sites: '', amount: 25 }
+  await preview(marketOnly)
+  await button(frame, '热门营销').click()
+  await button(frame, '客户开发').click()
+  assert.equal(await button(frame, '已有客户官网').getAttribute('aria-expanded'), 'false')
+  assert.equal(await list.isVisible(), false)
+  assert.equal(await frame.getByLabel('企业数量').inputValue(), '25')
+  await preview(marketOnly)
   await button(frame, '已有客户官网').click()
+  assert.equal(await list.inputValue(), fields.sites)
   await submit.click()
   await assertReachSubmission(frame, fields, '开发客户')
   await button(frame, '返回营销首页').click()
   await frame.getByLabel('商品名称或链接').fill('露营灯')
+  assert.equal(await button(frame, '已有客户官网').getAttribute('aria-expanded'), 'false')
+  await button(frame, '已有客户官网').click()
   assert.equal(await list.inputValue(), '')
   assert.equal(await frame.getByLabel('目标客户').inputValue(), '')
   await frame.getByRole('button', { name: /品牌与卖点/ }).click()
@@ -510,7 +560,7 @@ async function leads() {
 async function unsubmittedReach(status) {
   const frame = await reachPage(status)
   await frame.getByLabel('商品名称或链接', { exact: true }).fill(testProduct)
-  await button(frame, '只查案例').click()
+  await button(frame, '只查热点').click()
   const alert = frame.getByRole('alert')
   await alert.waitFor()
   assert.match(await alert.innerText(), status === 'drafted' ? /草稿/ : /取消或拒绝/)
@@ -522,9 +572,10 @@ async function unsubmittedReach(status) {
 try {
   const byName = await reachPage()
   await byName.getByLabel('商品名称或链接', { exact: true }).fill('暴力风扇')
-  await button(byName, '生成视频和海报').click()
-  await assertReachSubmission(byName, { kind: 'campaign', product: '暴力风扇' }, '热门营销 · 图和视频')
+  await button(byName, '生成横竖视频和图文').click()
+  await assertReachSubmission(byName, { kind: 'campaign', product: '暴力风扇' }, '热门营销 · 横竖视频与图文')
   await campaign()
+  await campaignWithLeads()
   await research()
   await leads()
   for (const status of ['drafted', 'cancelled']) await unsubmittedReach(status)
@@ -549,7 +600,7 @@ try {
   }
   assert.deepEqual(errors, [])
   console.log(
-    'PASS desk host / sandbox / campaign / research only / leads / previews / responsive / tools / storyboard / movie / calendar / projects / confirmed task / cancellation / draft',
+    'PASS desk host / sandbox / campaign / campaign with leads / research only / leads / previews / responsive / tools / storyboard / movie / calendar / projects / confirmed task / cancellation / draft',
   )
 } catch (e) {
   if (errors.length) console.error(errors.slice(0, 5))

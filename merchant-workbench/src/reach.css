@@ -586,3 +586,13 @@
     display: none;
   }
 }
+
+.reach .withLeads{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:inherit;cursor:pointer}
+.withLeads input{appearance:auto;width:15px;height:15px;margin:0;accent-color:#087f73;cursor:pointer}
+.reachNetworks{display:flex;gap:3px 12px;flex-wrap:wrap;margin-top:-11px}
+.reachNetworks button{font-size:12px;color:#60736e;padding:3px 0;min-height:22px}
+.reachNetworks button:hover,.reachNetworks button:focus-visible{color:var(--accent);text-decoration:underline;text-underline-offset:4px}
+.reach .reachActions{margin-top:2px}
+.reach .reachActions .solid{padding-inline:15px;gap:9px}
+@media(max-width:425px){.reach .reachActions .solid{font-size:13px;padding-inline:6px;gap:3px}.reachActions .solid svg{display:none}.reach .reachActions{gap:10px}.reachNetworks{column-gap:10px}}
+@media(prefers-color-scheme:dark){.reachNetworks button{color:#a7c6bd}}

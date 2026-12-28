@@ -38,7 +38,8 @@ function choose(i){
   at=i;const c=data[i];
   document.querySelectorAll('nav [aria-selected]').forEach((b,j)=>b.setAttribute('aria-selected',String(j===i)));
   videos.forEach((v,j)=>{if(i!==j)v.pause();v.hidden=i!==j||!c.file;v.id=i===j?'screen':'alternate'});
-  get('note').textContent=c.file?c.channel+' · 静音竖屏'+(c.embedded?'':' · 需同目录原片'):'视频暂未完成';
+  document.querySelector('article').classList.toggle('wide',!!c.wide);
+  get('note').textContent=c.file?c.channel+(c.wide?' · 静音横屏 16∶9':' · 静音竖屏 9∶16')+(c.embedded?'':' · 需同目录原片'):'视频暂未完成';
   for(const [k,src] of [['open',c.file],['check',c.check]]){
     get(k).hidden=!src;if(src)get(k).href=src;else get(k).removeAttribute('href')
   }
@@ -98,6 +99,8 @@ def _calendar(folder,product,rows):
         day,platform,task,status=map(_markdown,(row[0],row[5],row[6],row[12]))
         md += [f'## {day}　{platform}', '', f'{task}　·　{status or "待办"}','']
         if any(row[9:12]):
+            if row[8]=='图文帖.html':
+                md+=['[打开图文帖](图文帖.html)','']
             if re.fullmatch(r'[\w.-]+\.mp4',row[8]):
                 md += [f'[查看成片]({row[8]})','']
             label='封面短句' if platform=='TikTok' else '标题'
@@ -106,9 +109,11 @@ def _calendar(folder,product,rows):
                     md += [f'**{title}**　{_markdown(value)}','']
         if row[23]:
             md += ['下一步　'+_markdown(row[23]),'']
+    youtube_metric=('YouTube 横屏对照平均观看时长和新增订阅' if any(row[5]=='YouTube' for row in rows)
+                    else 'YouTube Shorts 对照继续观看比例和新增订阅')
     md += ['## 复盘','', '发布满 48 小时后，回填 [七天表](7days.csv)。未知留空，实际为零才写 0。',
            '', '- TikTok 对照上条同长度视频的平均观看秒数，摘录一条真实买家问题。',
-           '- YouTube Shorts 对照继续观看比例和新增订阅。只记录能核对来源的订单。',
+           f'- {youtube_metric}。只记录能核对来源的订单。',
            '- 下周只改一个变量，例如首句。保持其余镜头和时长一致，按同一时间窗再比较。','']
     (folder/'运营日历.md').write_text('\n'.join(md),encoding='utf-8')
 
@@ -116,13 +121,15 @@ def _calendar(folder,product,rows):
 def _cuts(folder,rows,info):
     cuts=[]
     for key,channel in PLATFORMS:
+        wide=key=='youtube' and info.get('bundle') is True
+        if wide:channel='YouTube'
         lines=next((row[9:12] for row in rows if row[5]==channel and any(row[9:12])),['','',''])
         name=info['clips'].get(key,'')
         if not (isinstance(name,str) and re.fullmatch(r'[\w.-]+\.mp4',name)
                 and not (folder/name).is_symlink() and (folder/name).is_file() and (folder/name).stat().st_size):
             name=''
         check=name[:-4]+'-check.jpg'
-        cuts.append(dict(key=key,file=name,channel=channel,lines=lines,
+        cuts.append(dict(key=key,file=name,channel=channel,lines=lines,wide=wide,
                          check=check if name and (folder/check).is_file() else ''))
     return cuts
 
@@ -194,8 +201,15 @@ def write(folder,p,trends,info):
 .campaignImages a{display:grid;gap:5px;font-size:13px;color:#214939}
 .campaignImages img{height:min(24vh,190px,47vw);width:auto;border-radius:8px;box-shadow:0 1px 6px #0001}
 </style>''')
+    if info.get('bundle'):
+        page=page.replace('</style>','''article.wide{grid-template-columns:minmax(0,1.4fr) minmax(280px,1fr);gap:30px}
+.wide video,video.landscape{aspect-ratio:16/9;width:100%;height:auto}
+@media(max-width:800px){article.wide{grid-template-columns:minmax(0,1fr);gap:20px}}
+.versions{gap:10px} .versions button{font-size:14px}
+</style>''')
     for i,cut in enumerate(cuts):
-        page+=f'<button aria-selected="{str(i==active).lower()}" onclick="choose({i})">{cut["channel"]}</button>'
+        tag=(('横屏 ' if cut['wide'] else '竖屏 ') if info.get('bundle') else '')+cut['channel']
+        page+=f'<button aria-selected="{str(i==active).lower()}" onclick="choose({i})">{tag}</button>'
     page+='<button id="copy" class="copy">复制文案</button></nav>'
     page+='<noscript><style>nav,.edits{display:none}video[hidden][src]{display:block!important}</style></noscript>'
     for i,cut in enumerate(cuts):
@@ -210,6 +224,7 @@ def write(folder,p,trends,info):
                 cut['embedded']=False
         ident='screen' if i==active else 'alternate'
         attrs=' src="'+src+'"' if src else ''
+        if cut['wide']:attrs+=' class="landscape"'
         if i!=active or not src:
             attrs+=' hidden'
         page+=f'<noscript>{cut["channel"]}</noscript><video controls muted playsinline preload="metadata" id="{ident}"{attrs}></video>'
@@ -219,6 +234,8 @@ def write(folder,p,trends,info):
     items=trends.get('items',[])
     ref=items[0] if items else None
     if campaign:
+        if info.get('post')=='图文帖.html':
+            page+='<div class="links"><a href="图文帖.html"><em>图文帖 · 编辑与下载</em></a><a href="图文帖.txt">纯文字</a></div>'
         page+=campaign
     elif ref and urlsplit(ref['url']).scheme=='https':
         page+=f"""<div class="idea"><b>{escape(ref['angle'])}</b>　{escape(ref['reason'])}
@@ -256,6 +273,7 @@ def write(folder,p,trends,info):
     if campaign:
         md+=['','　'.join(f'[{size} 营销图]({name})' for size,name in info['posters'].items()),
              '[营销方法和参考](campaign.json)　'+_markdown(info['evidence'])]
+    if info.get('post')=='图文帖.html':md+=['','[图文帖与配图](图文帖.html)　[文字稿](图文帖.txt)']
     if info['model']:md+=['','[Blender](model/product.blend)　[GLB](model/product.glb)　[建模依据](model/recipe.json)']
     md+=['','[商品图来源](product.json)　[近期报道](trends.json)　[制作记录](report.json)','',info['disclosure']]
     (folder/'README.md').write_text('\n'.join(md)+'\n',encoding='utf-8')

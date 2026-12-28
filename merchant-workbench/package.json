@@ -1,7 +1,7 @@
 {
   "name": "merchant-acquisition",
   "private": true,
-  "version": "5.0.2",
+  "version": "5.1.2",
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",

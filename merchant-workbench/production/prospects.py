@@ -593,24 +593,33 @@ def md(value):
     return re.sub(r'([\\\x60*_\[\]#|!])', r'\\\1', html.escape(value, quote=False))
 
 
+CSV_FIELDS = ('公司','官网','市场','客户类型','匹配理由','核对状态','优先邮箱','全部公开商务邮箱',
+              '对应职能','对应来源页','联系表单所在页','已核对页面','核对时间 UTC','说明','开发信主题','开发信正文',
+              '建议下一步','建议来源页','官网入口类型','官网入口链接')
+FOLLOW_UP = ('待核实','待跟进','已联系','已回复','停止联系')
+
+
+def csv_record(report, row):
+    entry = row.get('application')
+    def column(key):
+        return '\n'.join(contact[key] for contact in row['emails'])
+    values = [row['name'],row['url'],report['market'],report['audience'],row['reason'],row['label'],
+              row['email'],column('email'),column('role'),column('source'),'\n'.join(row['forms']),
+              '\n'.join(row['pages']),report['checkedAt'],row['note'],row['subject'],row['body'],
+              row['nextStep'],row['nextStepSource'],ENTRY_KIND[entry['kind']] if entry else '',
+              entry['url'] if entry else '']
+    return dict(zip(CSV_FIELDS,values))
+
+
 def write_text(report, dest):
     notes = ['# '+md(report['product'])+' · 开发信草稿',
              '仅供内部审核，未发信、未提交表单。请核对业务关联、发件身份和联系许可，收到拒绝后停止联系。']
     with (dest/'客户清单.csv').open('x',encoding='utf-8-sig',newline='') as f:
         table = csv.writer(f)
-        table.writerow(['公司','官网','市场','客户类型','匹配理由','核对状态','优先邮箱','全部公开商务邮箱',
-                        '对应职能','对应来源页','联系表单所在页','已核对页面','核对时间 UTC','说明','开发信主题','开发信正文',
-                        '建议下一步','建议来源页','官网入口类型','官网入口链接'])
+        table.writerow(CSV_FIELDS)
         for i,row in enumerate(report['companies'],1):
             entry = row.get('application')
-            def column(key):
-                return '\n'.join(entry[key] for entry in row['emails'])
-            values = [row['name'],row['url'],report['market'],report['audience'],row['reason'],row['label'],
-                      row['email'],column('email'),column('role'),column('source'),'\n'.join(row['forms']),
-                      '\n'.join(row['pages']),report['checkedAt'],row['note'],row['subject'],row['body'],
-                      row['nextStep'],row['nextStepSource'],ENTRY_KIND[entry['kind']] if entry else '',
-                      entry['url'] if entry else '']
-            table.writerow(map(csv_value,values))
+            table.writerow(map(csv_value,csv_record(report,row).values()))
             notes.extend([f'## {i}. '+md(row['name']),md(row['label']+' · '+row['note']), '官网　'+md(row['url'])])
             if row['reason']:
                 notes.append('匹配理由　'+md(row['reason']))
@@ -643,6 +652,10 @@ aside,section{padding:24px;min-width:0}aside{background:#f0f6f5;border-right:1px
 [data-status=email] .badge{background:#d4efe8;color:#036b56}[data-status=form] .badge{background:#e1e9fc;color:#265484}
 [data-status=restricted] .badge{background:#ffe7da;color:#873607}
 section input,textarea{width:100%;display:block;margin:5px 0 12px}textarea{min-height:278px;resize:vertical}section footer{display:flex;gap:10px;align-items:center;flex-wrap:wrap}output{color:#076e5c;font-size:13px}
+details{margin-top:16px;border-top:1px solid #e0e8e7;padding-top:12px}
+summary{cursor:pointer;color:#076e5c;font-weight:600;font-size:14px}
+details label{display:block;margin-top:10px}details select{margin-left:10px}details textarea.notes{min-height:72px}
+#download{margin-left:auto}#exportNote{display:block;margin-bottom:10px}
 :focus-visible{outline:3px solid #5dbbab;outline-offset:2px}article[hidden]{display:none}
 @media(max-width:700px){main{padding:24px 12px}article{grid-template-columns:1fr}aside,section{padding:17px}aside{border:0}textarea{min-height:345px}}
 </style></head><body><main>"""
@@ -659,10 +672,43 @@ function apply(){
 }
 q.oninput=filter.onchange=apply;
 apply();
+// Keep every row, including those hidden by the current search. No browser storage.
+function csvCell(value){
+ let text=String(value);
+ if(/^[\s\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f]*[=+@＝＋－＠-]/.test(text))text="'"+text;
+ return '"'+text.replace(/"/g,'""')+'"';
+}
+function followCsv(cards){
+ const rows=cards.map(c=>{
+   const row=JSON.parse(c.dataset.record),locked=c.dataset.status==='restricted';
+   row['开发信主题']=locked?'':c.querySelector('.subject').value;
+   row['开发信正文']=locked?'':c.querySelector('.draft').value;
+   row['跟进状态']=locked?'暂停联系':c.querySelector('.stage').value;
+   row['下一步备注']=c.querySelector('.notes').value;
+   return row;
+ });
+ const fields=Object.keys(rows[0]);
+ return '\uFEFF'+[fields,...rows.map(row=>fields.map(k=>row[k]))].map(row=>row.map(csvCell).join(',')).join('\r\n')+'\r\n';
+}
+const exportNote=document.querySelector('#exportNote');
+document.querySelector('#download').onclick=()=>{
+ try{
+   const url=URL.createObjectURL(new Blob([followCsv(cards)],{type:'text/csv;charset=utf-8'}));
+   const link=document.createElement('a');
+   link.download='客户清单-本轮跟进.csv';link.href=url;
+   document.body.append(link);
+   try{link.click();exportNote.textContent='已请求导出全部 '+cards.length+' 家，请检查浏览器下载记录。';}
+   finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
+ }catch{exportNote.textContent='未能导出，请用本地浏览器打开客户页，离开前请复制修改内容。';}
+};
 for(const c of cards){
- const title=c.querySelector('input'),body=c.querySelector('textarea'),out=c.querySelector('output');
+ const stage=c.querySelector('.stage'),notes=c.querySelector('.notes');
+ const changed=()=>exportNote.textContent='本页有修改，关闭前请导出客户清单。';
+ stage.onchange=()=>{c.querySelector('summary span').textContent=stage.value;changed();};
+ notes.oninput=changed;
+ const title=c.querySelector('.subject'),body=c.querySelector('.draft'),out=c.querySelector('output');
  if(!body)continue;
- title.oninput=body.oninput=()=>out.textContent='修改仅保留在当前页面';
+ title.oninput=body.oninput=()=>{out.textContent='修改仅保留在当前页面';changed();};
  c.querySelector('.copy').onclick=async()=>{
    const text=title.value+'\n\n'+body.value;
    try{await navigator.clipboard.writeText(text);out.textContent='已复制主题和正文';}
@@ -685,13 +731,20 @@ def render(report):
     parts = [HEAD, '<header><small>跨境营销　/　企业获客　·　'+report['market']+'</small>',
              '<h1>'+esc(report['product'])+' · 开发信</h1>',
              f'<p>{esc(report["audience"])}　·　{counts["total"]} 家企业　·　{counts["email"]} 家有商务邮箱　·　{counts["form"]} 家仅有表单</p>',
-             '<p class="muted">待审草稿，未发信。请核对发件身份、联系方式用途和联系许可，收到拒绝后停止联系。修改后请复制保存。</p>',
+             '<p class="muted">待审草稿，未发信。请核对发件身份、联系方式用途和联系许可，收到拒绝后停止联系。展开「跟进记录」填写状态和备注。修改仅保留在当前页，关闭前请导出全部客户及最新草稿。</p>',
              '</header><nav><input id="query" type="search" aria-label="搜索公司或邮箱" placeholder="搜索公司或邮箱">',
              '<select aria-label="按核对状态筛选"><option value="">全部状态</option>']
     parts.extend(f'<option value="{key}">{name} · {counts[key]}</option>' for key,name in STATUS.items())
-    parts.append('</select><span id="total" aria-live="polite" class="muted"></span></nav>')
+    parts.append('</select><span id="total" aria-live="polite" class="muted"></span>'
+                 '<button class="copy" id="download">导出全部客户 CSV</button></nav>'
+                 '<output id="exportNote" aria-live="polite"></output>')
     for i,row in enumerate(report['companies'],1):
-        parts.append(f'<article data-status="{row["status"]}"><aside><span class="badge">{row["label"]}</span>'
+        record = csv_record(report,row)
+        # Edited fields are read from the live inputs when exporting.
+        record['开发信主题'] = record['开发信正文'] = ''
+        encoded = esc(json.dumps(record,ensure_ascii=False,separators=(',',':')))
+        parts.append(f'<article data-status="{row["status"]}" data-record="{encoded}">'
+                     f'<aside><span class="badge">{row["label"]}</span>'
                      f'<h2>{i:02d}　{esc(row["name"])}</h2>'+link(row['url'],urlsplit(row['url']).hostname))
         if row['reason']:
             parts.append('<p>'+esc(row['reason'])+'</p>')
@@ -710,12 +763,18 @@ def render(report):
             parts.append(link(row['nextStepSource'],'查看建议来源'))
         parts.append('</aside><section>')
         if row['subject']:
-            parts.append('<label>主题<input value="'+esc(row['subject'])+'"></label>'
-                         '<label>正文<textarea>'+esc(row['body'])+'</textarea></label>'
+            parts.append('<label>主题<input class="subject" value="'+esc(row['subject'])+'"></label>'
+                         '<label>正文<textarea class="draft">'+esc(row['body'])+'</textarea></label>'
                          '<footer><button class="copy">复制开发信</button><output aria-live="polite"></output></footer>')
         else:
             parts.append('<h2>暂停联系</h2><p>保留官网和核对结果，未生成开发信。</p>')
-        parts.append('</section></article>')
+        locked = row['status']=='restricted'
+        stages = ('暂停联系',) if locked else FOLLOW_UP
+        parts.append('<details><summary>跟进记录 · <span>'+stages[0]+'</span></summary>'
+                     '<label>跟进状态<select class="stage"'+(' disabled' if locked else '')+'>')
+        parts.extend('<option>'+stage+'</option>' for stage in stages)
+        parts.append('</select></label><label>下一步备注<textarea class="notes" rows="2" maxlength="1200" '
+                     'placeholder="仅记业务事项，请勿填写私人联系方式"></textarea></label></details></section></article>')
     return ''.join(parts)+TAIL
 
 

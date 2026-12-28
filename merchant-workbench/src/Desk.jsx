@@ -651,7 +651,7 @@ function App() {
   }
   function updateProduct(value, enteringBlank = false) {
     if (value.trim() !== product.trim()) {
-      if(product.trim() && !enteringBlank) changeBrief(prev=>({...prev,pitch:'',brand:'',sites:'',audience:''}))
+      if(product.trim() && !enteringBlank) changeBrief(prev=>({...prev,pitch:'',brand:'',sites:'',audience:'',listOpen:false,includeLeads:false}))
       photoRequest.current++
       // A first link can accompany a picture deliberately added in this form.
       // Hidden drafts and pictures from a different product must never follow it.
