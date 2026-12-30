@@ -54,8 +54,8 @@ def load(path):
         raw = json.loads(path.read_text(encoding='utf-8-sig'), object_pairs_hook=_object)
     except (UnicodeError, json.JSONDecodeError, RecursionError) as exc:
         raise ValueError('请使用 UTF-8 编码的素材 JSON 清单。') from exc
-    if not isinstance(raw, dict) or raw.keys() - {'name', 'color', 'images', 'videos'}:
-        raise ValueError('素材清单只填写 name、color、images 和 videos。')
+    if not isinstance(raw, dict) or raw.keys() - {'name', 'color', 'images', 'videos', 'simulation', 'framing'}:
+        raise ValueError('素材清单只填写 name、color、images、videos 和可选的 simulation、framing。')
     name = _text(raw.get('name', ''), 'name', 120)
     color = _text(raw.get('color', ''), 'color', 40)
     if not name:
@@ -68,12 +68,18 @@ def load(path):
         entries = raw.get(key, [])
         if not isinstance(entries, list) or len(entries) > limit:
             raise ValueError(f'{key} 应为列表，最多 {limit} 项。')
-        fields = {'file', 'role', 'label'} if key == 'images' else {'file', 'role'}
+        fields = {'file', 'role', 'label'} if key == 'images' else {'file', 'role', 'start', 'duration'}
         for i, item in enumerate(entries, 1):
             label = f'{key} 第 {i} 项'
             if not isinstance(item, dict) or item.keys() - fields:
-                message = ' 只填写 file、role 和可选 label。' if key == 'images' else ' 只填写 file 和 role，不支持 label。'
+                message = ' 只填写 file、role 和可选 label。' if key == 'images' else ' 只填写 file、role 和可选 start、duration，不支持 label。'
                 raise ValueError(label+message)
+            if key == 'videos':
+                start, length = item.get('start', 0), item.get('duration', 8)
+                if not (type(start) in (int,float) and 0<=start<=14400 and
+                        type(length) in (int,float) and 1<=length<=15):
+                    raise ValueError(label+' 的 start 须在 0 到 14400 秒之间，duration 须在 1 到 15 秒之间。')
+                result.setdefault('ranges', {})[i]=(start,length)
             if 'label' in item:
                 result.setdefault('imageLabels', {})[i] = _image_label(item['label'], label)
             role = item.get('role', default)
@@ -91,6 +97,15 @@ def load(path):
             result[key].append((src, role))
     if not result['images'] and not result['videos']:
         raise ValueError('至少需要一张商品图或一条视频。')
+    simulated=raw.get('simulation',False)
+    if not isinstance(simulated,bool) or (simulated and not result['videos']):
+        raise ValueError('simulation 只接受布尔值。标记为模拟演示时须附视频。')
+    result['simulation']=simulated
+    if 'framing' in raw:
+        if (raw['framing']!='keyboard' or not simulated or len(result['videos'])!=1
+                or result['ranges'][1][0]!=0 or result['ranges'][1][1]<6):
+            raise ValueError('framing 仅适用于完整的单段键盘模拟演示，请使用 simulation:true 与 framing:"keyboard"。')
+        result['framing']='keyboard'
     return result
 
 
@@ -127,7 +142,7 @@ def _frames(ff, src, wd, count):
     return frames
 
 
-def prepare(spec, folder, ff):
+def prepare(spec, folder, ff, *, motion_clips=None):
     """Create only sanitized stills. Do not copy source videos or leak local paths."""
     images = len(spec['images'])
     videos = len(spec['videos'])
@@ -145,6 +160,8 @@ def prepare(spec, folder, ff):
                 wd = Path(tmp)/label
                 wd.mkdir()
                 try:
+                    if video and motion_clips:
+                        src=folder/motion_clips[i-1]['file']
                     frames = _frames(ff, src, wd, per_video if video else 1)
                     if video:
                         sampled += len(frames)
@@ -170,8 +187,13 @@ def prepare(spec, folder, ff):
         staged.rename(folder/'images')
     summary = dict(images=images, videos=videos, sampledFrames=sampled, uniqueImages=len(rows))
     note = f'本次使用本地素材，导入 {images} 张图片。'
-    if videos:
+    if motion_clips:
+        duration=sum(item['frames'] for item in motion_clips)/24
+        note += f'{videos} 段连续视频共 {duration:.2f} 秒，保留原速，去掉声音，另抽取 {sampled} 张静帧供图文使用。'
+    elif videos:
         note += f'{videos} 条视频仅提取 {sampled} 张静帧，未剪入连续画面或音轨。'
+    else:
+        note += '缺少使用视频，目前仅有图片预览。请补充同款产品连续操作的短片，再制作场景演示。'
     note += f'去重后得到 {len(rows)} 张候选图。请核对出镜授权和商品信息。'
     return dict(name=spec['name'], color=spec['color'], category=catalog.category(spec['name']),
                 url='', source='商家提供的本地素材', images=rows, localAssets=summary,

@@ -253,7 +253,7 @@ class PlaybooksTest(unittest.TestCase):
                 result = playbooks.main(args)
             self.assertTrue(result['ok'])
             self.assertEqual((result['signals'], result['references'], result['excluded']), (0, 1, 0))
-            self.assertEqual({p.name for p in out.iterdir()}, {'海外营销案例.html', 'campaign.json'})
+            self.assertEqual({p.name for p in out.iterdir()}, {'海外营销案例.html', 'campaign.json', '商品改进清单.csv'})
             self.assertEqual(json.loads((out/'campaign.json').read_text())['examples'], [])
             with self.assertRaises(ValueError):
                 playbooks.main(args)
@@ -261,3 +261,20 @@ class PlaybooksTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class FeedbackTests(unittest.TestCase):
+    def test_feedback_is_independent_of_marketing_claims(self):
+        from production import creatives
+        row=dict(type='question',date=TODAY.isoformat(),url=VIDEO,product='Tool',problem='Noise?',
+                 improvement='Test at two speeds',validation='Same distance, same room')
+        samples=[row,row,dict(row,url='https://localhost/path'),dict(row,date='2020-01-01'),
+                 dict(row,url='https://example.org/article',problem='=fake'),
+                 dict(row,url='https://example.org/alt',type='review',problem='Too loud')]
+        result=analyze(feedback=samples,language='es',hook='¿Dónde se acumula el polvo?')
+        self.assertEqual([r[0] for r in result['feedback']],['使用差评','购买疑问'])
+        self.assertIn('Noise?',playbooks.page(result))
+        self.assertNotIn('Noise?',str(result['campaign']))
+        self.assertEqual(creatives.validate(result['campaign'])['language'],'es')
+        self.assertEqual(analyze(language='de')['campaign']['headline'],'Aus der Nähe')
+        with self.assertRaises(ValueError):
+            analyze(language='other')

@@ -58,7 +58,7 @@ def update_shared():
     for source, skill, dest in [
         ('blender/merchant.py','product-studio','scripts'),
         *((f'blender/{kind}.py','product-studio','scripts') for kind in ('garment','headphones','shape','jetfan')),
-        *((f'production/{task}.py','product-studio','scripts') for task in ('catalog','signals','channels','link_campaign','reels','runtime','review','revise','playbooks','creatives','prospects','local_assets','market_pack','listing_task')),
+        *((f'production/{task}.py','product-studio','scripts') for task in ('catalog','signals','channels','link_campaign','reels','motion','runtime','review','revise','playbooks','creatives','prospects','local_assets','market_pack','listing_task')),
         *((f'production/{item}','product-studio','scripts') for item in ('start.sh','start.ps1','components.json')),
         *((f'production/{item}','acquisition','scripts') for item in ('prospects.py','catalog.py','runtime.py','components.json','start.sh','start.ps1')),
         ('public/burst.mp3','shot-lab','scripts'),
@@ -149,10 +149,10 @@ def frontend(folder):
 # Doubao caches same-name skills across workbenches. Version the installed
 # studio identifier while keeping the source folder stable for maintainers.
 STUDIO = 'spotdesk-product-studio'
-STUDIO_INSTALL = STUDIO + '-524'
+STUDIO_INSTALL = STUDIO + '-531'
 
 ACQUISITION = 'spotdesk-acquisition'
-ACQUISITION_INSTALL = ACQUISITION + '-524'
+ACQUISITION_INSTALL = ACQUISITION + '-531'
 
 def installed_name(text):
     return text.replace(STUDIO, STUDIO_INSTALL).replace(ACQUISITION, ACQUISITION_INSTALL)

@@ -173,6 +173,13 @@ def campaign_photos(data,photos):
 def _campaign_plan(data,main,products,close,scenes,worn,kind,model,yt):
     """Apply the chosen structure to this gallery. Do not reuse reference media."""
     method=data['method']
+    language=data.get('language','en')
+    # In a localized brief keep authored lines and avoid inferred English copy.
+    labels={
+        'es':('Otro ángulo','Detalle','De cerca','Vista 3D','MODELO 3D','En contexto'),
+        'de':('Andere Perspektive','Detail','Nahaufnahme','3D-Ansicht','3D-MODELL','Im Einsatz'),
+    }.get(language,('Another angle','Detail','A closer look','In motion','3D STUDY','In use'))
+    another,detail,closeup,orbit_title,orbit_caption,scene=labels
     lived=campaign_photos(data,scenes+worn if yt else (scenes+worn)[::-1])
     close=campaign_photos(data,close)
     unnamed=0
@@ -185,12 +192,12 @@ def _campaign_plan(data,main,products,close,scenes,worn,kind,model,yt):
             if not required:
                 return
             item=main
-        title,caption=feature(item,kind)
-        if item.get('role')=='detail' and item.get('displayLabel'):
+        title,caption=feature(item,kind) if language=='en' else ('','')
+        if language=='en' and item.get('role')=='detail' and item.get('displayLabel'):
             title,caption=clean(item['displayLabel'],32),''
         elif alternate and item.get('role')!='detail':
-            title='Another angle'
-        if not title:
+            title=another
+        if not title and language=='en':
             for pattern,label_ in ((r'nozzle','The nozzle'),(r'intake grille','The air intake'),
                                    (r'low mode','Low angle'),(r'load hook','The load hook'),
                                    (r'cross body strap','Over the shoulder'),(r'side pocket','Side pocket')):
@@ -199,15 +206,15 @@ def _campaign_plan(data,main,products,close,scenes,worn,kind,model,yt):
                     break
         if not headline and not title and item.get('role')=='detail':
             unnamed+=1
-            title=f'Detail {unnamed:02d}'
+            title=f'{detail} {unnamed:02d}'
         if closing or item in lived:
             caption=''
         zoom=1.4 if macro and item==main and not wide_subject(item) else 1
-        shots.append((item,n,headline or title or 'A closer look',caption,zoom))
+        shots.append((item,n,headline or title or closeup,caption,zoom))
         used.add(item['file'])
     def orbit():
         if model:
-            shots.append((None,48,'In motion','3D STUDY',1))
+            shots.append((None,48,orbit_title,orbit_caption,1))
         else:
             photo(products+close+lived,38 if yt else 30,alternate=True)
     start={'demo':[main], 'scene':lived+[main],
@@ -217,7 +224,7 @@ def _campaign_plan(data,main,products,close,scenes,worn,kind,model,yt):
         photo([main]+products,44 if yt else 32,data['headline'],required=True,macro=main['file'] in used)
         photo(close,43 if yt else 34,required=bool(close),macro=True)
         orbit()
-        photo(lived,42 if yt else 30,'In use')
+        photo(lived,42 if yt else 30,scene)
     elif method=='demo':
         photo(close+products,48 if yt else 37,required=True,macro=True)
         photo(close+products,41 if yt else 31)
@@ -227,7 +234,7 @@ def _campaign_plan(data,main,products,close,scenes,worn,kind,model,yt):
         photo(lived+products,52 if yt else 42,data['headline'],required=True,macro=not lived)
         orbit()
         photo(close+products,43 if yt else 33,required=True,macro=True)
-        photo(lived,38 if yt else 28,'In use')
+        photo(lived,38 if yt else 28,scene)
     else:
         raise ValueError('未知的营销方法。')
     photo([main],61 if yt else 51,data['cta'],required=True,closing=True)
@@ -631,6 +638,12 @@ def add_opener(spec,folder,wd,inputs,filters,index,product_path):
 def compose(ffmpeg,folder,p,yt,model,trends,*,previous=None,style=None,campaign=None):
     folder=Path(folder).resolve()
     output='YouTube-Shorts' if yt else 'TikTok'
+    if p.get('motion'):
+        if __package__:
+            from . import motion
+        else:
+            import motion
+        return motion.compose(ffmpeg,folder,p,output,campaign=campaign,previous=previous)
     ideas=[r for r in (trends or {}).get('items',[]) if isinstance(r,dict) and
            re.fullmatch(r'[a-zA-Z .!?-]{3,22}',str(r.get('angle',''))) and
            str(r.get('url','')).startswith('https://') and r.get('source') and r.get('date')]
@@ -952,6 +965,12 @@ def compose_landscape(ffmpeg,folder,p,model,trends,*,campaign,previous=None,styl
         raise ValueError('横版制作需要有效的营销文件。')
     if style is not None and style not in STYLES:
         raise ValueError('未知的短片创意。')
+    if p.get('motion'):
+        if __package__:
+            from . import motion
+        else:
+            import motion
+        return motion.compose(ffmpeg,folder,p,'YouTube',campaign=campaign,previous=previous)
     photos={pic['file']:pic for pic in p['images']}
     model=bool(model and all((folder/(SEQUENCE%i)).is_file() for i in range(1,25)))
     shots=_wide_plan(p,model,campaign,previous)

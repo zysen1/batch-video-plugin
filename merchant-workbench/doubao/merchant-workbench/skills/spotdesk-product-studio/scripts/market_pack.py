@@ -7,6 +7,7 @@ PAGE = '上架与发布.html'
 TEXT = '上架与发布.txt'
 MARKETS = {'US': ('美国', 'en-US'), 'GB': ('英国', 'en-GB'),
            'DE': ('德国', 'de'), 'JP': ('日本', 'ja')}
+LANGUAGES = {'en':'英文','es':'西班牙语','de':'德语','ja':'日语'}
 LIMITS = {'title': 160, 'description': 1000, 'tiktok': 500, 'youtube': 1000, 'instagram': 700}
 LISTS = {'bullets': (5, 240), 'keywords': (12, 60)}
 PRIVATE = re.compile(r'[<>@{}\\`]|://|www\.|(?:secret|password|api[_ -]?key|cookie|token|验证码|密码)\s*[:=：]', re.I)
@@ -64,7 +65,15 @@ def _join(*lines, sep='\n'):
 def _content(product, campaign, market):
     listing = normalize_listing(campaign.get('listing'))
     country, language = MARKETS[market]
-    english = market in ('US', 'GB')
+    explicit = campaign.get('language')
+    if explicit is not None:
+        if explicit not in ('en','es','de'):
+            raise ValueError('上架语言请选择 en、es 或 de。')
+        if language.split('-')[0] != explicit:
+            language = explicit
+    code = language.split('-')[0]
+    english = code == 'en'
+    local_copy = english or explicit in ('es','de')
     name = _fact(product.get('name'))
     color = _fact(product.get('color'))
     if color.startswith('#'):
@@ -72,24 +81,24 @@ def _content(product, campaign, market):
     size = _fact(product.get('size'))
     dims = _fact(product.get('dimensions'))
     title = listing.get('title') or name
-    options = [('Color' if market == 'US' else 'Colour', color), ('Size', size), ('Dimensions', dims)]
+    options = [('Colour' if market == 'GB' else 'Color', color), ('Size', size), ('Dimensions', dims)]
     facts = [f'{key} · {val}' for key, val in options if val] if english else []
     hook, headline, detail, action = (_fact(campaign.get(k)) for k in ('hook', 'headline', 'subline', 'cta'))
     # The fallback is an invitation to look. It is not a product feature.
-    if not english or detail == 'Explore the details before you choose.':
+    if not local_copy or detail == 'Explore the details before you choose.':
         detail = ''
-    if not english:
+    if not local_copy:
         hook = headline = action = ''
     bullets = listing.get('bullets') or ([detail] if detail else []) + facts
     description = listing.get('description') or _join(detail, *bullets, sep='\n\n')
     lead = headline or title
     key_fact = detail or next(iter(bullets), '')
-    if english:
+    if local_copy:
         tiktok = _join(hook or title, key_fact or title, sep='\n')
         youtube = _join(key_fact, *facts, action, sep='\n\n')
         instagram = _join(lead, key_fact or title, action or hook, sep='\n\n')
         video_title = _join(name or title, headline or hook, sep=' | ')
-        if title and not hook and not key_fact:
+        if english and title and not hook and not key_fact:
             tiktok = _join(title, 'Which detail would you like to see up close?')
             youtube = action or 'What would you like to know before choosing this product?'
             instagram = _join(lead, action or 'Where would you use it?', sep='\n\n')
@@ -119,6 +128,8 @@ def _content(product, campaign, market):
     todo = []
     if product.get('concept'):
         todo.append('概念样机仅供内部打样。先核对量产实物与实测数据，再考虑上架。')
+    elif product.get('simulation'):
+        todo.append('演示为模拟画面。发布时保留模拟说明，实际效果以实测为准。')
     if re.search(r'\b(?:guaranteed|best[- ]selling|certified|number one|fastest|strongest)\b|100\s*%|#1\b|最強|保証|必ず|garantiert',
                  ' '.join(text for _, _, _, fields in sections for _, _, text in fields), re.I):
         todo.append('文案可能含排名、认证或保证用语。逐项核实证据，删去无法证实的承诺。')
@@ -127,7 +138,7 @@ def _content(product, campaign, market):
                                           ('tiktok', 'TikTok'), ('youtube', 'YouTube'), ('instagram', 'Instagram')]
                    if not listing.get(key)]
         if missing:
-            todo.append(('德语' if market == 'DE' else '日语') + '待本地化 · ' + '、'.join(missing))
+            todo.append(LANGUAGES[code] + '待本地化 · ' + '、'.join(missing))
     if not title:
         todo.append('补充准确的商品名和款式。')
     if not bullets:
@@ -276,6 +287,8 @@ def write(folder, product, report, campaign, market):
     if folder.is_symlink() or any(p.is_symlink() or p.exists() for p in (page, text)):
         raise ValueError('上架文案已存在或路径无效，请另选一个新目录。')
     country, language, name, sections, todo = _content(product, campaign or {}, market)
+    if (campaign or {}).get('language'):
+        country += ' · ' + LANGUAGES[language.split('-')[0]]
     doc = _page(country, language, name, sections, todo, _assets(folder, report or {}))
     words = _plain(country, name, sections, todo)
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)

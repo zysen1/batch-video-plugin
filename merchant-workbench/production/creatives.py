@@ -50,18 +50,22 @@ def _field(value, key, limit, *, optional=False, copy=False):
             or key != 'url' and re.search(r'://|www\.', value, re.I)):
         raise ValueError(f'{key} 含链接、标记或私密字段，请先移除。')
     if copy and (not re.search(r'[A-Za-z]', value) or value[:1] in '=+-@'
-                 or re.search(r'[^\x20-\x7e‘’“”–—…£€]|[{}\\`<>@]', value)):
-        raise ValueError(f'{key} 请用单行英文，不含公式、联系方式或控制指令。')
+                 or re.search(r'[^\x20-\x7e‘’“”–—…£€áéíóúñüÁÉÍÓÚÑÜ¿¡äößÄÖẞ]|[{}\\`<>@]', value)):
+        raise ValueError(f'{key} 请用单行英文、西班牙语或德语，不含公式、联系方式或控制指令。')
     return value
 
 
 def validate(raw):
-    if not isinstance(raw, dict) or raw.keys() - (set(FIELDS) | {'method', 'examples', 'listing'}):
-        raise ValueError('营销文件应只含 method、hook、cta、headline、subline、examples 和可选的 listing。')
+    if not isinstance(raw, dict) or raw.keys() - (set(FIELDS) | {'method', 'examples', 'listing', 'language'}):
+        raise ValueError('营销文件应只含 method、hook、cta、headline、subline、examples 和可选的 listing、language。')
     method = raw.get('method')
     if not isinstance(method, str) or method not in METHODS:
         raise ValueError('营销方法请选择 problem、demo 或 scene。')
     data = {'method': method, **{k: _field(raw.get(k), k, n, copy=True) for k, n in FIELDS.items()}}
+    if 'language' in raw:
+        if raw['language'] not in ('en','es','de'):
+            raise ValueError('素材语言请选择 en、es 或 de。')
+        data['language']=raw['language']
     examples = raw.get('examples', [])
     if not isinstance(examples, list) or len(examples) > 8:
         raise ValueError('参考案例应是 0 至 8 条记录。')
@@ -310,9 +314,11 @@ textarea{display:block;width:100%;font:16px/1.5 -apple-system,sans-serif;margin:
 button{cursor:pointer;border:none;border-radius:9px;font:inherit;font-weight:600;background:#08796d;color:#fff;padding:10px 16px}button+button{background:#eaf4ef;color:#15574e}.tools{justify-content:start;margin-top:14px}output{font-size:13px;color:#14694c}p{margin:18px 0 0}
 @media(max-width:790px){section{grid-template-columns:1fr;gap:10px}main{max-width:560px;padding:18px}article{padding:15px}.photos{gap:10px}}
 </style><main>"""
-    doc += f'<header><b>图文帖　/　英文</b><small>{escape(market)}　·　待审核，未发布</small></header>'
+    lang=brief.get('language','en')
+    language={'en':'英文','es':'西班牙语','de':'德语'}[lang]
+    doc += f'<header><b>图文帖　/　{language}</b><small>{escape(market)}　·　待审核，未发布</small></header>'
     doc += f'<h1>{escape(name)}</h1><section><div class="photos">'+''.join(pictures)+'</div>'
-    doc += '<article><label for="post"><b>帖子正文</b></label><textarea spellcheck="true" lang="en" rows="10" id="post">'+escape(text)+'</textarea>'
+    doc += '<article><label for="post"><b>帖子正文</b></label><textarea spellcheck="true" lang="'+lang+'" rows="10"  id="post">'+escape(text)+'</textarea>'
     doc += '<aside><span>仅在此页编辑，下载后保留</span><span id="count"></span></aside>'
     doc += '<div class="tools"><button id="copy">复制正文</button><button id="save">下载文字稿</button></div><output id="msg" aria-live="polite"></output>'
     doc += '<p>'+warning+' 挑选一种尺寸发布。可在 Instagram 或 Facebook 使用信息流图，也可配竖版故事图。</p></article></section></main>'

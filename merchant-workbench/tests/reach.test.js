@@ -66,12 +66,13 @@ test('campaign runs the case-study step before rendering and requires support fo
     市场: '美国（US）',
     商品链接: product,
     参考平台: '跨平台',
+    素材语言: '英文',
     近几天: 30,
     手法: '按案例推荐',
     method: 'auto',
   })
   for (const item of [
-    'spotdesk-product-studio-524',
+    'spotdesk-product-studio-531',
     '来源、日期和互动数',
     '无证据不能标热门',
     '测试方向',
@@ -165,7 +166,7 @@ test('lead search and supplied companies are mutually exclusive, with public bus
     指定官网: ['https://north.example.org/', 'https://west.example.org/'],
   })
   for (const item of [
-    'spotdesk-acquisition-524',
+    'spotdesk-acquisition-531',
     '全部指定官网',
     '不额外找站',
     '--prospects --input',

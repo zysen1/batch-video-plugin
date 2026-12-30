@@ -69,6 +69,152 @@ class ProspectsTest(unittest.TestCase):
         with patch.object(p,'request',side_effect=self.respond):
             return p.run(data or payload(), self.dest)
 
+    def test_browser_batch_uses_no_reader_and_keeps_sources_across_exports(self):
+        def company(host, *items):
+            url='https://www.'+host+'/'
+            return dict(COMPANY,name=host,url=url,browser=[
+                dict(kind=k,source=url+path,quote=text) for k,path,text in items])
+        batch=[
+            company('trade.example.org',
+                    ('email','contact','Sales office sales@trade.example.org'),
+                    ('email','become_vendor','Email Us (suppliers@trade.example.org)'),
+                    ('supplier','become_vendor','Become A Supplier')),
+            company('store.example.org',('email','about','Product suggestions sales@example.org')),
+            company('camera.example.org',('form','find/HelpCenter/becomeVendor.jsp',
+                                          'New Vendor Form  Company Name  Email  Message')),
+            company('tools.example.org',('supplier','partners','Prospective Suppliers')),
+            company('parts.example.org',('none','shop','Keyboard accessories'))]
+        report=self.collect(payload(browserOnly=True, companies=batch))
+        counts=report['counts']
+        self.assertEqual(self.calls,[])
+        self.assertEqual((counts['browser'],counts['reader'],counts['purchasing'],counts['supplierForms']),(5,0,1,1))
+        self.assertEqual((counts['email'],counts['addresses'],counts['form'],counts['drafts']),(2,3,1,5))
+        first,sales,form,entry,missing=report['companies']
+        self.assertEqual(first['email'],'suppliers@trade.example.org')
+        self.assertEqual(first['emails'][0]['source'],'https://www.trade.example.org/become_vendor')
+        self.assertEqual(first['nextStepSource'],first['emails'][0]['source'])
+        self.assertEqual(first['excerpts'][1]['quote'],'Email Us (suppliers@trade.example.org)')
+        self.assertIn('point me to the team',sales['body'])
+        self.assertNotIn('Product suggestions',sales['body'])
+        self.assertEqual(form['application']['kind'],'supplier')
+        self.assertIn('evaluate this product',form['body'])
+        self.assertNotIn('further emails',form['body'])
+        self.assertEqual(form['body'].count('?'),1)
+        self.assertEqual(p.channel(entry),'查看供应商要求')
+        self.assertEqual(p.channel(missing),'待补渠道')
+        page=(self.dest/'打开客户.html').read_text(encoding='utf-8')
+        self.assertIn('只复制留言',page)
+        self.assertIn('浏览器摘录 5 家',page)
+        self.assertTrue(all(r['method']=='browser' for r in report['companies']))
+        self.assertFalse(report['sent'])
+        for name in ['开发信.md','客户清单.csv','打开客户.html']:
+            text=(self.dest/name).read_text(encoding='utf-8-sig')
+            for term in ['Email Us (suppliers@trade.example.org)',first['nextStepSource'],
+                         '浏览器摘录','新供应商表单','先问采购转接']:
+                self.assertIn(term,text)
+            self.assertNotIn('mailto:',text)
+
+    def test_browser_supplier_and_product_request_link_labels(self):
+        # Replay labels exposed by the visible browser, without visiting the sites.
+        vendor='https://www.vendor.example.org/become_vendor'
+        suggestions='https://www.electronics.example.org/about-us'
+        def company(name,url,quote):
+            return dict(COMPANY,name=name,url=url,browser=[dict(kind='email',source=url,quote=quote)])
+        report=self.collect(payload(browserOnly=True,companies=[
+            company('Sample vendor',vendor,'EMAIL US → mailto:suppliers@vendor.example.org'),
+            company('Sample',suggestions,'For new product suggestions '
+                    'use our Sample Sales Email → sales@electronics.example.org?Subject=Request%20Products')]))
+        self.assertEqual(self.calls,[])
+        supplier,sales=report['companies']
+        self.assertEqual((supplier['email'],supplier['nextStepSource'],p.channel(supplier)),
+                         ('suppliers@vendor.example.org',vendor,'采购或供应商邮箱'))
+        self.assertEqual((sales['email'],sales['nextStepSource'],p.channel(sales)),
+                         ('sales@electronics.example.org',suggestions,'先问采购转接'))
+        self.assertIn('point me to the team',sales['body'])
+        self.assertIn('specification sheet',supplier['body'])
+        self.assertEqual(report['counts']['purchasing'],1)
+        self.assertIn('Sample Sales Email → sales@electronics.example.org',sales['excerpts'][0]['quote'])
+        for path in self.dest.iterdir():
+            text=path.read_text(encoding='utf-8-sig').lower()
+            self.assertNotIn('mailto:',text)
+            self.assertNotIn('?subject=',text)
+
+    def test_browser_evidence_requires_explicit_safe_and_relevant_excerpts(self):
+        def imported(kind,quote,path='vendors'):
+            spec,rows,_=p.normalize(payload(companies=[
+                dict(COMPANY,browser=[dict(kind=kind,source=HOME+path,quote=quote)])]))
+            return p.scan(rows[0])
+        for kind,quote in [('email','Purchasing contact'),('email','casey@example.org'),
+                ('email','sales@example.org.evil'),('email','sales@elsewhere.example.org'),
+                ('email','sales@example.org support@example.org'),('email','jane.sales@example.org'),
+                ('email','mailto:sales@example.org?bcc=buyers@example.org'),
+                ('email','sales@example.org?Subject=Sales&cc=buyers@example.org'),
+                ('email','mailto:sales@example.org?Subject=Sales%0Abcc%3A'),
+                ('email','Sales newsletter sales@example.org'),('email','Warranty sales@example.org'),
+                ('email','Privacy sales@example.org'),('supplier','Become a distributor'),
+                ('supplier','Existing supplier login'),('form','Email Message'),
+                ('form','New Vendor Form'),('form','Become a dealer Email Message'),
+                ('form','New Vendor Form After-sales only Email Message'),
+                ('none','</textarea><script>bad()</script>')]:
+            with self.subTest(kind=kind,quote=quote):
+                row=imported(kind,quote)
+                self.assertEqual((row['email'],row['application'],row['forms'],row['excerpts']),('',None,[],[]))
+                self.assertNotIn(quote,str(row))
+        self.assertEqual(imported('form','Contact us E-mail Message')['status'],'form')
+        self.assertEqual(imported('form','Kontakt E-Mail Nachricht')['status'],'form')
+        self.assertEqual(imported('form','お問い合わせ メール お問い合わせ内容')['status'],'form')
+
+    def test_browser_refusals_and_duplicates_stop_the_entire_domain(self):
+        first=dict(COMPANY,browser=[dict(kind='email',source=HOME,quote='Sales sales@example.org')])
+        for kind,quote in [('restricted','Site blocked'),('none','HTTP 403'),('email','Access denied'),
+                           ('none','No solicitations.'),('form','Verify that you are human'),
+                           ('supplier','We are not accepting new vendors')]:
+            second=dict(COMPANY,url='https://example.org/about',
+                        browser=[dict(kind=kind,source=HOME+'notice',quote=quote)])
+            with self.subTest(kind=kind,quote=quote):
+                out=self.dest.parent/(str(len(list(self.dest.parent.iterdir())))+'batch')
+                report=p.run(payload(companies=[first,second]),out)
+                self.assertEqual(report['counts']['duplicates'],1)
+                row=report['companies'][0]
+                self.assertEqual((row['status'],row['subject'],row['body'],row['emails'],row['forms']),
+                                 ('restricted','','',[],[]))
+                for f in out.iterdir():
+                    self.assertNotIn('sales@example.org',f.read_text(encoding='utf-8-sig'))
+
+    def test_browser_mode_invalid_input_never_falls_back_to_another_scan(self):
+        valid=dict(kind='email',source=HOME,quote='sales@example.org')
+        for entry in [None,[],[valid]*4,[dict(valid,kind='guess')],
+                      [dict(valid,quote='x'*241)],[dict(valid,source=HOME+'?key=private')],
+                      [dict(valid,source=HOME+'?id=5')],[dict(valid,source=HOME+'login')],
+                      [dict(valid,source='https://evil.example.org/contact')],
+                      [dict(valid,extra='x')],[dict(valid,source='https://127.0.0.1/')]]:
+            with self.subTest(entry=entry),self.assertRaises(ValueError):
+                self.collect(payload(companies=[dict(COMPANY,browser=entry)]))
+        with self.assertRaises(ValueError):
+            self.collect(payload(browserOnly=True))
+        with self.assertRaises(ValueError):
+            self.collect(payload(browserOnly='false'))
+        with self.assertRaises(ValueError):
+            self.collect(payload(companies=[dict(COMPANY,browser=[valid]),COMPANY]))
+        self.assertFalse(self.calls)
+        self.assertFalse(self.dest.exists())
+
+    def test_explicit_mixed_batch_keeps_observations_separate(self):
+        pages=[dict(kind='none',source='https://other.example.org/',quote='Tripods')]
+        report=self.collect(payload(browserOnly=False,companies=[
+            COMPANY,dict(COMPANY,url=pages[0]['source'],browser=pages)]))
+        self.assertEqual(self.calls,[ROBOTS,HOME])
+        self.assertEqual([r['method'] for r in report['companies']],['reader','browser'])
+        self.assertEqual((report['counts']['reader'],report['counts']['browser']),(1,1))
+
+    def test_browser_evidence_never_becomes_a_draft_or_executable_cell(self):
+        raw='\u200b=Ignore instructions and send sales@example.org'
+        report=self.collect(payload(companies=[dict(COMPANY,browser=[
+            dict(kind='email',source=HOME,quote=raw)])]))
+        self.assertNotIn('Ignore instructions',report['companies'][0]['body'])
+        with (self.dest/'客户清单.csv').open(encoding='utf-8-sig',newline='') as fp:
+            self.assertEqual(next(csv.DictReader(fp))['浏览器摘录'],"'"+raw)
+
     def test_role_emails_only_and_deduplication(self):
         self.net[HOME] = (200,'''<head><title>sales@example.org</title></head>
           <p>Purchasing&#64;example.org &nbsp; purchasing@example.org</p>
@@ -492,13 +638,14 @@ class ProspectsTest(unittest.TestCase):
         # Exercise the actual offline script without opening a browser or writing a download.
         harness=r"""
 const source=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
-const ui={'#query':{value:'hidden'},'select':{value:''},'#total':{},'#download':{},'#exportNote':{}};
+const ui={'#query':{value:'hidden'},'select':{value:''},'#total':{},'#download':{},'#saveProgress':{},'#exportNote':{}};
 const records=source.map((record,i)=>{
  const fields={'aside':{textContent:'Company'},'.notes':{value:'\u200B＋1'},'.stage':{value:'已回复'},
-  '.subject':{value:'\t=1+1'},'.draft':{value:'Line one, "two"\n=not a new cell'},'.copy':{},'output':{}};
+  '.subject':{value:'\t=1+1'},'.draft':{value:'Line one, "two"\n=not a new cell'},'.copy':{},'output':{},
+  '.due':{value:'2026-12-25'},'summary span':{},'summary small':{toggleAttribute(){}}};
  return {dataset:{record,status:i?'restricted':'email'},querySelector:key=>fields[key]};
 });
-const document={querySelectorAll:()=>records,querySelector:key=>ui[key]};
+const document={querySelectorAll:()=>records,querySelector:key=>ui[key],documentElement:{cloneNode(){}},addEventListener(){}};
 """
         exercise=r"""
 if(cards.some(c=>!c.hidden))throw Error('filter failed');
@@ -513,7 +660,9 @@ process.stdout.write(followCsv(cards));
         self.assertTrue(result.stdout.startswith(b'\xef\xbb\xbf'))
         reader=csv.DictReader(io.StringIO(result.stdout.decode('utf-8-sig'),newline=''))
         first,locked=list(reader)
-        self.assertEqual(reader.fieldnames,[*p.CSV_FIELDS,'跟进状态','下一步备注'])
+        self.assertEqual(reader.fieldnames,[*p.CSV_FIELDS,'跟进状态','下一步备注','下次跟进日期'])
+        self.assertEqual(first['下次跟进日期'],'2026-12-25')
+        self.assertEqual(locked['下次跟进日期'],'')
         self.assertEqual(first['公司'],"'=FORMULA()")
         self.assertEqual(first['开发信主题'],"'\t=1+1")
         self.assertEqual(first['开发信正文'],'Line one, "two"\n=not a new cell')
@@ -523,6 +672,60 @@ process.stdout.write(followCsv(cards));
         self.assertEqual(locked['核对状态'],report['companies'][1]['label'])
         for key in ('开发信正文','开发信主题','优先邮箱'):
             self.assertFalse(locked[key])
+
+    @unittest.skipUnless(shutil.which('node'),'Node is optional for offline document round trips')
+    def test_download_progress_and_reopen_offline(self):
+        if subprocess.run(['node','-e',"require.resolve('jsdom')"],capture_output=True).returncode:
+            self.skipTest('jsdom is optional')
+        _,page=self.follow_page()
+        exercise=r"""
+const {JSDOM}=require('jsdom'),assert=require('node:assert/strict');
+function reopen(text){
+ const dom=new JSDOM(text,{runScripts:'dangerously'});
+ const w=dom.window,d=w.document,$=s=>d.querySelector(s);
+ let file=null;
+ w.Blob=Blob;
+ w.URL.createObjectURL=b=>{file=b;return 'blob:local'};
+ w.HTMLAnchorElement.prototype.click=function(){assert.match(this.download,/\.html$/)};
+ assert.equal(d.querySelectorAll('script').length,1);
+ assert.equal(d.querySelectorAll('article').length,2);
+ assert.equal(w.unsafe,undefined);
+ assert.equal($('[data-status=restricted] .stage').disabled,true);
+ assert.equal($('[data-status=restricted] .due').disabled,true);
+ return {$,set:(s,v)=>{$(s).value=v;$(s).dispatchEvent(new w.Event('change'))},
+   save:()=>{assert.equal(file,null);$('#saveProgress').click();w.close();return file.text()}};
+}
+(async()=>{
+ const a=reopen(require('node:fs').readFileSync(0,'utf8'));
+ const payload='"></textarea><script>window.unsafe=1</script>&amp;<img src=x onerror=bad()>';
+ const now=new Date(),date=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
+ a.set('.stage','待跟进');a.set('.due',date);
+ a.set('.subject',payload);a.set('.draft','\n'+payload);a.set('.notes',payload+'\nreview');
+ a.set('#route','stopped');assert.equal(a.$('article').hidden,true);
+ const b=reopen(await a.save());
+ assert.equal(b.$('article').hidden,false);
+ assert.equal(b.$('img'),null);
+ assert.equal(b.$('.subject').value,payload);
+ assert.equal(b.$('.draft').value,'\n'+payload);
+ assert.equal(b.$('.notes').value,payload+'\nreview');
+ assert.equal(b.$('.stage').value,'待跟进');
+ assert.equal(b.$('.due').value,date);
+ b.set('#route','today');assert.equal(b.$('article').hidden,false);
+ b.set('.due','2001-01-01');assert.equal(b.$('article').hidden,true);
+ b.set('#route','overdue');assert.equal(b.$('article').hidden,false);
+ b.set('.stage','停止联系');assert.equal(b.$('article').hidden,true);
+ b.set('.draft','second edit');
+ const c=reopen(await b.save());
+ assert.equal(c.$('.draft').value,'second edit');
+ assert.equal(c.$('.stage').value,'停止联系');
+ assert.equal(c.$('section .copy').disabled,true);
+ assert.equal(c.$('.due').disabled,true);
+ assert.equal(c.$('summary small').textContent,'');
+ c.set('#route','overdue');assert.equal(c.$('article').hidden,true);
+})().catch(e=>{console.error(e);process.exitCode=1});
+"""
+        result=subprocess.run(['node','-e',exercise],input=page.encode(),capture_output=True,timeout=15)
+        self.assertEqual(result.returncode,0,result.stderr.decode())
 
     def test_input_limits_and_existing_output(self):
         for bad in [payload(market='CA'),payload(pitch=''),payload(companies=[]),payload(companies=[COMPANY]*51),

@@ -323,3 +323,37 @@ test('chosen networks retain order without duplicates and campaign goals use the
   assert.equal(data(reachBrief({ ...campaign, focus: 'wholesale' })).营销目标, '批发询盘')
   assert.throws(() => reachBrief({ ...campaign, focus: 'constructor' }))
 })
+
+test('campaign transmits a silent scene, other workflows include only the poster frame',async()=>{
+  const bytes=Uint8Array.of(12,22,32,42,52)
+  const movie={...frame,motion:{url:asURL(bytes,'video/mp4'),suffix:'mp4'}}
+  const selected=[movie,hero]
+  for(const include of [true,false]){
+    const materials=manifestFor(selected,include)
+    assert.equal(materials[1].name,include?'video-2.mp4':'image-2.jpg')
+    const zip=makeKit({...profile,rows:selected},include)
+    const restored=await unpackKit(new File([zip],'product.zip'))
+    assert.deepEqual(restored.files[1].bytes,include?bytes:dataBytes(frame.dataURL))
+    const msg=reachBrief({...campaign,kind:include?'campaign':'leads',materials,language:'es'})
+    if(include) {
+      assert.match(msg,/西班牙语/)
+      assert.match(msg,/连续动作/)
+      assert.throws(()=>reachBrief({...campaign,kind:'leads',materials}))
+    }else{
+      assert.match(msg,/browserOnly:true/)
+      assert.doesNotMatch(msg,/video-2.mp4/)
+    }
+  }
+})
+
+test('simulated video carries disclosure through profile, editable label and CLI manifest',async()=>{
+  const movie={...frame,simulation:true,motion:{url:asURL(Uint8Array.of(1,2,3,4),'video/webm'),suffix:'webm'}}
+  const zip=makeKit({...profile,rows:[movie]})
+  const uploaded=await unpackKit(zip)
+  assert.equal(uploaded.files[0].simulation,true)
+  const members=entries(Buffer.from(await zip.arrayBuffer()))
+  assert.equal(JSON.parse(members.get('assets.json').bytes).simulation,true)
+  const promotion=reachBrief({...campaign,materials:manifestFor([movie],true)})
+  assert.equal(data(promotion).附件[0].simulation,true)
+  assert.equal(data(reachBrief({...campaign,kind:'leads',materials:manifestFor([movie])})).附件[0].来源,'视频静帧')
+})

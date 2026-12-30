@@ -9,9 +9,9 @@ import shutil
 import tempfile
 
 if __package__:
-    from . import channels, reels, review, creatives, market_pack
+    from . import channels, reels, review, creatives, market_pack, motion
 else:
-    import channels, reels, review, creatives, market_pack
+    import channels, reels, review, creatives, market_pack, motion
 
 CLIPS = {'tiktok': 'TikTok.mp4', 'youtube': 'YouTube-Shorts.mp4'}
 BUNDLE = {**CLIPS, 'youtube':'YouTube.mp4'}
@@ -39,9 +39,9 @@ def _text(value, label):
         return None
     if (not isinstance(value,str) or not value.isprintable() or not value.strip()
             or len(value.strip())>72 or not re.search('[A-Za-z]',value)
-            or re.search(r'[^\x20-\x7e‘’“”–—…£€]|[{}\\<>`]|https?://|www\.',value,re.I)
+            or re.search(r'[^\x20-\x7e‘’“”–—…£€áéíóúñüÁÉÍÓÚÑÜ¿¡äößÄÖẞ]|[{}\\<>`]|https?://|www\.',value,re.I)
             or value.strip()[0] in '=+-@'):
-        raise ValueError(label+'请用 1–72 字符的单行英文，不附网址、公式或控制指令。')
+        raise ValueError(label+'请用 1–72 字符的单行字幕，不附网址、公式或控制指令。')
     return ' '.join(value.split())
 
 
@@ -138,6 +138,14 @@ def _assets(src,work,product,report):
             raise ValueError('图片必须来自原项目的 images 目录，且不能重复。')
         _image(src,work,name,row.get('sha256'))
         filenames.add(name)
+    if 'motion' in product:
+        for clip in motion.validate(product['motion']):
+            motion.checked(src,clip)
+            name=clip['file']
+            copied=_copy(src,work,name,limit=motion.MAX_BYTES)
+            if motion.digest(copied)!=clip['sha256']:
+                raise ValueError('原场景视频与素材清单不一致。')
+            filenames.add(name)
     if report.get('model'):
         for name in ('model/product.glb','model/product.blend','model/recipe.json'):
             _copy(src,work,name)
@@ -200,6 +208,8 @@ def run(source,destination,channel,tools,*,hook=None,cta=None,start_date=None,ca
             stem=movie[:-4]
             manifest=stem+'-shots.json'
             timelines[key]=_timeline(_json(src,manifest),images,report['model'])
+            if product.get('motion'):
+                motion.plan(product,None,bundle and key=='youtube',timelines[key])
             style=report.get('style')
             expected=reels.opening_spec(style,report['model'],key=='youtube') if style and not (bundle and key=='youtube') else None
             if timelines[key][0].get('opener')!=expected:

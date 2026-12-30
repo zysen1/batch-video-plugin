@@ -115,6 +115,24 @@ class MarketPackTest(unittest.TestCase):
         self.assertNotIn('stainless', self.words)
         self.assertEqual(len({fields[x] for x in ('tiktok','youtube','instagram')}), 3)
 
+    def test_explicit_language_overrides_market_for_editor_and_drafts(self):
+        for code,market,label,line in [('es','US','西班牙语','Una vista de cerca.'),
+                                      ('de','US','德语','Ein kurzer Blick.'),
+                                      ('en','DE','英文','A closer look.')]:
+            self.out = self.root/code
+            brief = dict(language=code, hook=line, subline=line, headline=line, cta=line,
+                         listing=dict(instagram='Custom'))
+            fields = self.write(product={**PRODUCT,'simulation':True}, campaign=brief, market=market)
+            self.assertEqual(self.page.count('lang="'+code+'"'),9)
+            self.assertIn(label,self.words)
+            self.assertIn('模拟画面',self.words)
+            self.assertEqual(fields['instagram'],'Custom')
+            for key in ['description','tiktok','youtube']:
+                self.assertIn(line,fields[key])
+            if code!='en':
+                self.assertNotIn('Color · Ink',self.words)
+                self.assertIn(label+'待本地化',self.words)
+
     def test_missing_local_language_copy_stays_marked(self):
         fields = self.write(campaign={**CAMPAIGN,'listing':{'title':'卓上ファン','bullets':['角度付きの台座']}}, market='JP')
         self.assertIn('日语待本地化', self.words)

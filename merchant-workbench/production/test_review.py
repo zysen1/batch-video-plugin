@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from . import channels, review
+from . import channels, creatives, review
 
 
 class ReviewTests(unittest.TestCase):
@@ -40,6 +40,23 @@ class ReviewTests(unittest.TestCase):
             for row in list(csv.reader(f))[1:]:
                 self.assertIn('## '+row[0]+'　'+row[5],plan)
                 self.assertIn(row[9],plan)
+
+    def test_review_uses_language_from_verified_campaign(self):
+        def poster(ff,folder,data,product,assets,ratio,wd):
+            (wd/creatives.POSTERS[ratio]).write_bytes(b'jpeg')
+            return []
+        brief=dict(language='de',method='demo',hook='Staub auf den Tasten?',headline='Die Düse',
+                   subline='Eine 3D-Simulation.',cta='Wo fängst du an?')
+        with patch.object(creatives,'_assets'),patch.object(creatives,'_poster',side_effect=poster):
+            self.info.update(creatives.write(None,self.out,self.product,brief))
+        channels.write(self.out,self.product,{},'US',self.clips,campaign=brief)
+        page=self.output()
+        self.assertIn('aria-label="德语开场"',page)
+        self.assertIn('lang="de"',page)
+        self.assertIn('Schau genauer hin.',page)
+        self.assertIn('Was würdest du',page)
+        self.assertNotIn('Take a closer look.',page)
+        self.assertIn('Welches Detail',(self.out/'运营日历.md').read_text(encoding='utf8'))
 
     def test_revision(self):
         calendar=channels.revision_calendar(self.out/'7days.csv','tiktok',hook='Pick a pocket.',first=date(2027,1,8))

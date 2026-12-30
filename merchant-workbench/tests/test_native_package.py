@@ -125,7 +125,7 @@ class NativePackageTests(unittest.TestCase):
         self.assertIn('--revise',self.config['additionalContext'])
         self.assertEqual(self.version,json.loads((self.root/'package.json').read_text())['version'])
         folder='skills/'+skill+'/scripts/'
-        for f in ('runtime.py','catalog.py','reels.py','link_campaign.py','channels.py','review.py',
+        for f in ('runtime.py','catalog.py','reels.py','motion.py','link_campaign.py','channels.py','review.py',
                   'revise.py','signals.py','creatives.py','playbooks.py','prospects.py','market_pack.py','local_assets.py','listing_task.py','start.sh','start.ps1','components.json','shape.py','jetfan.py'):
             kind='blender' if f in ('shape.py','jetfan.py') else 'production'
             self.assertEqual((self.root/kind/f).read_bytes(),self.archive.read(folder+f),f)

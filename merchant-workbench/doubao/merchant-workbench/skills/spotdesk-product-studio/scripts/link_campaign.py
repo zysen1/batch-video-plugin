@@ -12,9 +12,9 @@ import time
 from pathlib import Path
 
 if __package__:
-    from . import catalog, channels, signals, reels, review, creatives, local_assets, market_pack
+    from . import catalog, channels, signals, reels, review, creatives, local_assets, market_pack, motion
 else:
-    import catalog, channels, signals, reels, review, creatives, local_assets, market_pack
+    import catalog, channels, signals, reels, review, creatives, local_assets, market_pack, motion
 
 HERE = Path(__file__).resolve().parent
 
@@ -50,6 +50,9 @@ def render(cmd,out,log,*,wait=6,idle=540,limit=2400):
     """Use completed files as a heartbeat. Slow but advancing frames keep their budget."""
     start=last=time.monotonic()
     count=-1
+    keyboard='--keyboard' in cmd
+    if keyboard and limit==2400:
+        limit=3600
     with subprocess.Popen(cmd,stdout=log,stderr=subprocess.STDOUT) as proc:
         try:
             while True:
@@ -58,10 +61,20 @@ def render(cmd,out,log,*,wait=6,idle=540,limit=2400):
                 now=time.monotonic()
                 done=sum(int((out/name).exists()) for name in ('product.glb','product.blend'))
                 done+=sum(1 for f in (out/'frames').glob('*.png') if f.stat().st_size)
+                usage=0
+                if keyboard:
+                    # Temporary animation frames disappear when encoding completes.
+                    for frame in out.glob('usage-*/*.png'):
+                        try:
+                            if frame.stat().st_size:usage+=1
+                        except FileNotFoundError:
+                            pass
+                    done+=usage
                 if done>count:
                     count=done
                     last=now
-                    if done>=2:print('三维预览 '+str(done-2)+'/24 帧',flush=True)
+                    if usage:print('键盘场景 '+str(usage)+'/144 帧',flush=True)
+                    elif done>=2:print('三维预览 '+str(done-2)+'/24 帧',flush=True)
                 if now-last>=idle or now-start>=limit:
                     log.write(b'\nRender timed out.\n')
                     raise subprocess.TimeoutExpired(cmd,now-start)
@@ -105,14 +118,17 @@ def model(p, folder, ff, ensure):
                 return ''
     return '商品轮廓不清晰或模型验证未通过，已改用实拍剪辑。可换用完整的单品白底图。'
 
-def render_concept(folder, ensure):
+def render_concept(folder, ensure, *, keyboard=False):
     # A named demo is an independent source, never a fallback for a specific SKU.
     cmd = ensure()
     if not cmd:
         raise ValueError('原创样机需要三维组件。本次未生成商品，不能改用其他型号。')
     target = folder/'model'
     with (folder/'render.log').open('wb') as log:
-        if render([*cmd,'jetfan','--out',str(target)],target,log):
+        args = [*cmd,'jetfan','--out',str(target)]
+        if keyboard:
+            args.append('--keyboard')
+        if render(args,target,log):
             raise ValueError('概念样机渲染未完成，请核对 render.log。')
     files=['product.blend','product.glb','recipe.json']+[f'frames/{i:04d}.png' for i in range(1,25)]
     if (not all((target/f).is_file() and (target/f).stat().st_size for f in files) or
@@ -162,8 +178,22 @@ def run(url, market, folder, tools, *, images=None, name='', color='', style=Non
     folder=folder.resolve()
     ff,ensure,tool_report=tools
     if assets is not None:
-        print('按商品素材清单读取本机图片和视频静帧',flush=True)
-        p=local_assets.prepare(spec,folder,ff)
+        print('按商品清单读取本机图片与所选视频片段',flush=True)
+        clips=motion.extract(ff,folder,spec) if spec['videos'] else None
+        try:
+            p=local_assets.prepare(spec,folder,ff,motion_clips=clips)
+        except Exception:
+            if clips:
+                shutil.rmtree(folder/'motion')
+            raise
+        if clips:
+            p['motion']=clips
+            if spec.get('simulation'):
+                p['simulation']=True
+                p['usage']+=' 场景为模拟演示，未证明产品真实效果。'
+            if spec.get('framing')=='keyboard':
+                p['framing']='keyboard'
+                p['usage']+=' 竖版跟随键盘上方的风扇取景，气流与碎屑运动均为模拟。'
         save(folder/'product.json',p)
         trends={'items':[],'sources':[],'note':'本地素材制作，未抓取商品页或检索新闻。'}
         save(folder/'trends.json',trends)
@@ -173,7 +203,15 @@ def run(url, market, folder, tools, *, images=None, name='', color='', style=Non
         warning=''
     elif concept:
         print('制作原创涡轮风扇样机与四个产品视角',flush=True)
-        p=render_concept(folder,ensure)
+        p=render_concept(folder,ensure,keyboard=bundle)
+        if bundle:
+            demo=folder/'model'/'usage.mp4'
+            if not demo.is_file() or demo.is_symlink() or demo.resolve()!=demo:
+                raise ValueError('缺少样机使用动画，未用商品轮播替代。')
+            p['motion']=motion.extract(ff,folder,{'videos':[(demo,'scene')]})
+            p['framing']='keyboard'
+            p['usage']+=' 场景为键盘缝隙清洁的三维动画示意，气流与碎屑运动均为模拟，未实测性能。'
+            save(folder/'product.json',p)
         # Campaign evidence comes from --playbooks. No news or product lookup is required.
         trends={'items':[],'sources':[],'note':'参考依据见营销案例页，未检索其他新闻。'}
         save(folder/'trends.json',trends)
@@ -219,6 +257,12 @@ def run(url, market, folder, tools, *, images=None, name='', color='', style=Non
               disclosure=('' if concept or assets is not None else '外观示意按参考图估算，无实物测量。')+p['usage'])
     if assets is not None:
         info['localAssets']=p['localAssets']
+    if p.get('motion'):
+        info['motion']=dict(kind='simulation' if p.get('concept') or p.get('simulation') else 'local-video',
+                            segments=len(p['motion']),frames=sum(row['frames'] for row in p['motion']),
+                            fps=reels.FPS,silent=True)
+    elif assets is not None:
+        info['motion']=dict(kind='photo-preview',segments=0,frames=0)
     if brief:
         try:
             info.update(creatives.write(ff,folder,p,brief))
@@ -256,7 +300,7 @@ def main(tools=None):
     ap=argparse.ArgumentParser(description=__doc__,allow_abbrev=False)
     source=ap.add_mutually_exclusive_group(required=True)
     source.add_argument('--url')
-    source.add_argument('--assets',type=Path,help='本机素材 JSON 清单，使用同目录的商品图片或视频选帧')
+    source.add_argument('--assets',type=Path,help='本机素材 JSON 清单，使用同目录的商品图片或连续视频')
     source.add_argument('--concept',choices=['jetfan'],help='使用独立的原创风扇样机制作内部草稿')
     source.add_argument('--revise',type=Path,help='从完整的本地成片目录续改')
     ap.add_argument('--channel',choices=['tiktok','youtube'])

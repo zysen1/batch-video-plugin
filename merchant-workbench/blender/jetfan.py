@@ -6,6 +6,7 @@ from math import pi, sin, cos, radians, copysign
 from pathlib import Path
 import shutil
 import sys
+import tempfile
 
 for key in ('OMP_NUM_THREADS','OPENBLAS_NUM_THREADS','MKL_NUM_THREADS','TBB_NUM_THREADS'):
     os.environ[key]='4'
@@ -283,6 +284,202 @@ def studio(a):
     return scene,plane
 
 
+def keyboard_stage(scene):
+    """Compact 65% keyboard & neutral work surface, built in the model's relative units."""
+    from mathutils import Vector
+    for ob in list(scene.objects):
+        if ob.type=='LIGHT':
+            ob.hide_render=True
+    scene.use_nodes=False
+    scene.render.film_transparent=False
+    scene.render.resolution_x,scene.render.resolution_y=960,540
+    scene.render.image_settings.color_mode='RGB'
+    scene.render.image_settings.compression=12
+    scene.cycles.samples=3
+    scene.cycles.max_bounces=2
+    scene.cycles.sample_clamp_indirect=2
+    scene.world.node_tree.nodes['Background'].inputs[0].default_value=(.62,.75,.96,1)
+    scene.world.node_tree.nodes['Background'].inputs[1].default_value=.29
+    scene.camera.data.type='PERSP'
+    scene.camera.data.lens=56
+    scene.camera.data.dof.use_dof=True
+    scene.camera.data.dof.aperture_fstop=.79
+    scene.camera.data.clip_end=150
+    def lamp(name,position,target,energy,width,height,color):
+        data=bpy.data.lights.new(name,'AREA')
+        data.shape='RECTANGLE'
+        data.size,data.size_y,data.energy,data.color=width,height,energy,color
+        o=bpy.data.objects.new(name,data)
+        bpy.context.collection.objects.link(o)
+        o.location=position
+        o.rotation_euler=(Vector(target)-o.location).to_track_quat('-Z','Y').to_euler()
+    lamp('Window',(-5,-5,8),(-1,0,1),970,4.7,4.7,(1,.93,.82))
+    lamp('Rim',(0,4,7),(0,0,1.6),840,4.5,1,(.74,.9,1))
+    lamp('Edge strip',(5,-2,4),(1.5,0,1.6),275,1,5,(.78,.85,1))
+    chalk=material('PBT ivory',(.72,.715,.68),.015,.54)
+    ink=material('Ink',(.021,.038,.065),.08,.53)
+    slate=material('PBT blue',(.056,.098,.15),.22,.51)
+    accent=material('Citrus',(.96,.178,.015),.15,.32)
+    desk=material('Warm desk',(.32,.27,.21),0,.61)
+    pad=material('Desk mat',(.13,.185,.219),0,.72)
+    satin=material('Stone',(.52,.539,.553),.43,.31)
+    box('Table',(0,0,-.21),(80,40,.4),desk,0)
+    box('Mat edge',(0,-1.05,.013),(15,7.17,.05),ink,.024)
+    box('Mousepad',(0,-1.05,.041),(14.94,7.11,.023),pad,.01)
+    box('Monitor foot',(-1,5.6,.11),(5,2.3,.23),satin,.12)
+    box('Stand',(-1,5.45,2),(1.44,.69,4),satin,.10)
+    box('Display',(-1,4.62,5.66),(17,.37,9.5),ink,.15)
+    box('Screen',(-1,4.413,5.66),(16.64,.06,9.15),ink,.03)
+    box('Keyboard',(-.76,0,.2),(8.91,3.05,.29),ink,.12)
+    box('Key bed',(-.76,0,.325),(8.74,2.93,.115),slate,.048)
+    box('Underlay',(-.76,0,.384),(8.54,2.74,.039),ink,.017)
+    layout=[
+        ['esc','1','2','3','4','5','6','7','8','9','0','-','=',('back',2),'del'],
+        [('tab',1.5),*'QWERTYUIOP','[',']',('|',1.5),'pg'],
+        [('caps',1.75),*'ASDFGHJKL',';',("'",1),('enter',2.25),'end'],
+        [('shift',2.25),*'ZXCVBNM',',','.','/',('shift',1.75),'^','fn'],
+        [('ctrl',1.25),('alt',1.25),('cmd',1.25),('',6.25),'alt','fn','ctl','<','v','>']]
+    for j,row in enumerate(layout):
+        x=-.76-8*.53
+        y=(2-j)*.53
+        for val in row:
+            text,w=val if isinstance(val,tuple) else (val,1)
+            dx=.53*w
+            base=x+dx/2
+            if text in ('esc','enter'):
+                key,paint=accent,chalk
+            elif len(text)>1 or x>2.85 or text in ('<','v','>','^'):
+                key,paint=slate,chalk
+            else:
+                key,paint=chalk,ink
+            box('Keycap',(base,y,.517),(dx-.051,.476,.228),key,.05)
+            if text:
+                curve=bpy.data.curves.new('Legend','FONT')
+                curve.body=text
+                curve.size=.163 if len(text)>1 else .19
+                curve.resolution_u=3
+                curve.align_x,curve.align_y='CENTER','CENTER'
+                obj=bpy.data.objects.new('Key legend',curve)
+                bpy.context.collection.objects.link(obj)
+                obj.location=(base,y,.632)
+                obj.data.materials.append(paint)
+            x+=dx
+    # Low desk mouse and a control wheel.
+    for xyz,scale,mt in [((5,0,.31),(.82,1.36,.57),chalk),((5,.68,.78),(.075,.253,.097),slate)]:
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=32,ring_count=20,location=xyz)
+        ob=bpy.context.object
+        ob.scale=scale
+        ob.data.materials.append(mt)
+        for face in ob.data.polygons:
+            face.use_smooth=True
+
+
+def usage_animation(scene,root,out):
+    """An illustrative nozzle pass. Geometry is animated continuously at film rate."""
+    import random
+    from mathutils import Euler,Vector
+    keyboard_stage(scene)
+    rng=random.Random(1001)
+    # Tapering streaks enter the key field and turn across the surface.
+    mist=material('Airflow illustration',(.003,.338,1),.08,.24,.58)
+    shader=mist.node_tree.nodes['Principled BSDF']
+    shader.inputs['Alpha'].default_value=.82
+    streaks=[]
+    for k in range(5):
+        tube=bpy.data.curves.new('Airflow stroke','CURVE')
+        tube.dimensions='3D'
+        tube.bevel_depth=.020 if k in (1,3) else .014
+        tube.bevel_resolution=1
+        spline=tube.splines.new('POLY')
+        spline.points.add(13)
+        tube.materials.append(mist)
+        o=bpy.data.objects.new('Airflow',tube)
+        bpy.context.collection.objects.link(o)
+        streaks.append((o,spline.points))
+    crumbs=[]
+    for k in range(46):
+        x=rng.uniform(-2.9,.16)
+        y=rng.choice([.25,.78,-.25])+rng.uniform(-.025,.025)
+        size=rng.uniform(.022,.046)
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1,radius=size)
+        ob=bpy.context.object
+        ob.scale=(1,.65,.64)
+        ob.data.materials.append(bpy.data.materials['Citrus' if k%4==0 else 'PBT ivory' if k%3==0 else 'Ink'])
+        crumbs.append((ob,x,y,rng.uniform(.21,.56),rng.uniform(-1.3,1.3)))
+    def ease(q):
+        q=min(1,max(0,q))
+        return q*q*(3-2*q)
+    camera=scene.camera
+    # One long sweep, recoil, then a pass along the closer row.
+    def place(t):
+        enter=ease(t/1.03)
+        first=ease((t-.88)/2.2)
+        return_pass=ease((t-3.05)/1.36)
+        exit_move=ease((t-5.02)/.98)
+        tilt=radians(-43-10*enter+5*first-6*return_pass+9*exit_move)
+        rot=Euler((radians(8+4*sin(t*1.4)),tilt,radians(6*sin(t*1.27))),'XYZ')
+        nozzle=Vector((1.2-1.57*enter-1.65*first+1.53*return_pass+.77*exit_move,
+                       .63-.42*first-.76*return_pass+.52*exit_move,
+                       2.3-.79*enter+.075*cos(3.8*t)+.66*exit_move))
+        # See model() for the root offset and turned nozzle geometry.
+        tip=rot.to_matrix()@Vector((-1.985+.37,0,Z+.25))
+        root.rotation_euler=rot
+        root.location=nozzle-tip
+        axis=rot.to_matrix()@Vector((-1,0,0))
+        ray=nozzle+axis*((.68-nozzle.z)/axis.z)
+        strength=ease((t-.65)*4)*ease((5.35-t)*4)
+        for idx,(ob,points) in enumerate(streaks):
+            phase=(2.12*t+idx*.189)%1
+            spread=idx-2
+            ob.hide_render=not (.65<t<5.35)
+            for j,v in enumerate(points):
+                a=(j/13)*.53+phase*1.53-.53
+                f=max(0.,min(1,a))
+                v.radius=max(.0001,strength*max(0,sin(j*pi/13))**.52*min(1,(1-f)*6,f*6))
+                u=1-(1-min(f*1.27,1.))**1.55
+                d=Vector((-.93,.14*spread,.27))*(max(0,f-.42)/.58)**2
+                pos=nozzle+(ray-nozzle)*u+d
+                pos.y+=spread*(.082+.10*u)+.022*sin(6*u+5*t+idx)
+                pos.z+=.017*spread
+                v.co=(*pos,1)
+        for ob,x,y,h,v in crumbs:
+            delay=(1.12+max(0,(-x-.69)*.62) if y>0 else 3.25+max(0,(x+2.42)*.53))+.15*v
+            gone=t-delay
+            prog=max(0,gone)
+            ob.location=(x-prog*(3.7+3*h),y+v*prog,.637+prog*(h*6-4.05*prog))
+            ob.rotation_euler=(prog*10,v*prog*18,prog*9)
+            ob.hide_render=gone>1.1
+        focus=Vector((nozzle.x*.63+1.00,nozzle.y*.48,2.08+.44*(1-enter)+.3*exit_move))
+        az=radians(-18+7*t)
+        el=radians(18+11*first-4*return_pass)
+        dist=17.38-2.24*enter+2*exit_move
+        camera.location=focus+Vector((sin(az)*cos(el),-cos(az)*cos(el),sin(el)))*dist
+        camera.rotation_euler=(focus-camera.location).to_track_quat('-Z','Y').to_euler()
+        camera.data.dof.focus_distance=dist-.3
+    for i in range(144):
+        scene.frame_set(i+1)
+        place(i/24)
+        scene.render.filepath=str(out/f'{i:04d}.png')
+        bpy.ops.render.render(write_still=True)
+
+
+
+def encode_usage(path, dest):
+    """Only use the verified local encoder from the production runtime."""
+    import subprocess
+    import imageio_ffmpeg
+    binaries=Path(imageio_ffmpeg.__file__).resolve().parent/'binaries'
+    exe=next((f for f in binaries.glob('ffmpeg-*') if f.is_file() and not f.is_symlink()),None)
+    if exe is None:
+        raise RuntimeError('三维演示片缺少本地视频组件。')
+    subprocess.run([str(exe),'-nostdin','-v','error','-xerror','-framerate','24',
+                    '-start_number','0','-i',str(path/'%04d.png'),'-frames:v','144',
+                    '-vf','hqdn3d=1.15:1:2:2,format=yuv420p','-codec:v','libx264',
+                    '-threads','4','-crf','17','-preset','medium','-movflags','+faststart',
+                    '-an','-metadata','title=Air duster concept - simulated keyboard demonstration',
+                    '-n',str(dest)],check=True,timeout=180)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out',required=True,type=Path)
@@ -290,6 +487,7 @@ def main():
     parser.add_argument('--size',type=int,default=512)
     parser.add_argument('--samples',type=int,default=4)
     parser.add_argument('--still-size',type=int,default=1080)
+    parser.add_argument('--keyboard',action='store_true',help='Also render a 6 s illustrative keyboard pass')
     args=parser.parse_args(sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else None)
     out=args.out.expanduser()
     if out.is_symlink() or (out.exists() and (not out.is_dir() or any(out.iterdir()))):
@@ -349,6 +547,14 @@ def main():
               illustration=True,note=NOTE,frames=args.frames,size=args.size,samples=args.samples,
               first_frame=1,arc=360,angles=angles,frame_pattern='frames/%04d.png',stills=list(stills),
               still_size=args.still_size,blender=bpy.app.version_string)
+    if args.keyboard:
+        # Create the set only after the product-only model and turntable exports.
+        # Do not put background geometry or animated props in product.glb.
+        with tempfile.TemporaryDirectory(dir=out,prefix='usage-') as tmp:
+            usage_animation(scene,root,Path(tmp))
+            encode_usage(Path(tmp),out/'usage.mp4')
+        data['usage']=dict(file='usage.mp4',scene='keyboard',frames=144,fps=24,width=960,height=540,
+                           illustration=True,note='键盘与手持吹尘器使用场景的三维示意，气流和碎屑运动均为模拟，未实测。')
     (out/'recipe.json').write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     print(json.dumps(data,ensure_ascii=False),flush=True)
 

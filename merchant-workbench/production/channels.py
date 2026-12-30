@@ -1,7 +1,7 @@
 """Prepare a merchant's local publishing notes and a seven-day worksheet.
 
-No network access, publisher credentials, or automatic uploads. All customer
-copy is in English. The operator instructions and spreadsheet are in Chinese.
+No network access, publisher credentials, or automatic uploads. Customer copy
+follows the campaign language. Operator instructions remain in Chinese.
 """
 import csv
 from datetime import datetime, timedelta, timezone
@@ -25,6 +25,13 @@ ZONES = {'US':'America/New_York', 'GB':'Europe/London', 'UK':'Europe/London',
 COUNTRIES = {'美国':'US','UNITED STATES':'US','USA':'US','英国':'GB','加拿大':'CA',
              '澳大利亚':'AU','澳洲':'AU','德国':'DE','日本':'JP','法国':'FR',
              '西班牙':'ES','新加坡':'SG','意大利':'IT','荷兰':'NL'}
+LANGUAGES = {'en':'英文', 'es':'西班牙语', 'de':'德语'}
+COMMENTS = {
+    'es': {'tiktok':'¿Qué detalle te gustaría ver de cerca?',
+           'youtube':'¿Qué probarías primero con un modelo real?'},
+    'de': {'tiktok':'Welches Detail möchtest du aus der Nähe sehen?',
+           'youtube':'Was würdest du an einem echten Gerät zuerst testen?'},
+}
 
 
 def _line(value, limit=240):
@@ -333,7 +340,20 @@ def write(out:Path, product:dict, trends:dict, market:str, films:dict=None, *, c
     md, sheet=out/'channels.md',out/'7days.csv'
     if md.is_symlink() or sheet.is_symlink():
         raise ValueError('请把运营文件写入普通文件目录')
-    name = _public(product.get('name')) or '[Product name]'
+    # Single-cut and schedule revisions carry the previous campaign on disk.
+    # Read its language without restoring stale titles or captions.
+    source_brief = campaign or {}
+    if calendar and not campaign and (out/'campaign.json').is_file():
+        if __package__:
+            from . import creatives
+        else:
+            import creatives
+        source_brief = creatives.load(out/'campaign.json')
+    language = source_brief.get('language','en')
+    if language not in ('en','es','de'):
+        raise ValueError('发布语言请选择 en、es 或 de。')
+    placeholder = {'en':'[Product name]','es':'[Nombre del producto]','de':'[Produktname]'}[language]
+    name = _public(product.get('name')) or placeholder
     color = _public(product.get('color'))
     if not color or color.lower() in ('unknown','n/a','none','未确认','未知') or color.startswith('#'):
         color = ''
@@ -347,24 +367,28 @@ def write(out:Path, product:dict, trends:dict, market:str, films:dict=None, *, c
     date,zone=_local_today(market)
     if calendar:
         _,rows=calendar
-        for key,platform in [('youtube',yt_label),('tiktok','TikTok')]:
-            post=next(row for row in rows if row[5]==platform and row[8])
-            creative[key]=tuple(text.replace('```','ˋˋˋ') for text in post[9:12])
         date=datetime.strptime(rows[0][0],'%Y-%m-%d').date()
         zone=_md(_line(rows[0][1],64))
-    if campaign:
-        for key,platform in [('youtube',yt_label),('tiktok','TikTok')]:
+    for key,platform in [('youtube',yt_label),('tiktok','TikTok')]:
+        title,description,original = creative[key]
+        reply = COMMENTS.get(language, {}).get(key, original)
+        if calendar:
+            post=next(row for row in rows if row[5]==platform and row[8])
+            # Only replace generated comments. Preserve custom or blank entries.
+            if post[11] == original or any(post[11] == values[key] for values in COMMENTS.values()):
+                post[11] = reply
+            title,description,reply = (text.replace('```','ˋˋˋ') for text in post[9:12])
+        if campaign:
             title=campaign['hook']
             description=campaign['subline']+' '+campaign['cta']
             if key=='youtube' and len(name)+len(title)<=97 and name.lower() not in title.lower():
                 title=name+' | '+title
-            creative[key]=(title,description,creative[key][2])
             if calendar:
-                post=next(row for row in rows if row[5]==platform and row[8])
                 post[9:11]=[_csv(title),_csv(description)]
+        creative[key] = (title,description,reply)
     tt,yt = (_filename(films,key) for key in ('tiktok','youtube'))
     label = _md(name)+(' · '+_md(color) if color and color.casefold() not in name.casefold() else '')
-    warning = '\n**缺少已核实的商品名。请先替换文案中的占位符。**\n' if name=='[Product name]' else ''
+    warning = '\n**缺少已核实的商品名。请先替换文案中的占位符。**\n' if name==placeholder else ''
     tt_block = _post('TikTok',
         f'[打开 TikTok]({TIKTOK})，用获授权的品牌账号登录，选择 Upload。将封面短句放在封面上，正文粘贴简介。'
         '检查商品推广披露、可见范围和评论设置，先保存草稿。',
@@ -380,7 +404,7 @@ def write(out:Path, product:dict, trends:dict, market:str, films:dict=None, *, c
             '仅使用经过确认的商品链接。',yt,creative['youtube'])
     notes = f"""# {label}
 
-{_md(market)} · 英文发布草稿 · **未发布** · {source}
+{_md(market)} · {LANGUAGES[language]}发布草稿 · **未发布** · {source}
 {warning}
 ## 发布前先确认
 

@@ -13,13 +13,14 @@ import unittest
 from unittest.mock import Mock, patch
 import zlib
 
-from production import catalog, creatives, link_campaign as studio, reels
+from production import catalog, creatives, link_campaign as studio, motion, reels
 
 
 BRIEF = dict(method='demo', hook='What would you clean first?', headline='See the details.',
              subline='Explore this handheld concept.', cta='Which angle would you choose?', examples=[])
 VIEWS = {'hero': 'product', 'nozzle': 'detail', 'side': 'product', 'rear': 'detail'}
 CLIPS = {'youtube': 'YouTube-Shorts.mp4', 'tiktok': 'TikTok.mp4'}
+BUNDLE_CLIPS = {**CLIPS, 'youtube': 'YouTube.mp4'}
 POSTERS = {'4:5': 'Campaign-4x5.jpg', '9:16': 'Campaign-9x16.jpg'}
 PRODUCT_URL = 'https://shop.example.org/products/real-item'
 
@@ -111,6 +112,21 @@ class JetFanTest(unittest.TestCase):
         self.render.assert_not_called()
         self.assertFalse((self.out/'report.json').exists())
 
+    def test_bundle_requests_keyboard_motion_and_requires_a_real_video(self):
+        def only_stills(command, target, log):
+            self.assertEqual(command[-1], '--keyboard')
+            return self.render_fixture(command[:-1], target, log)
+
+        self.render.side_effect = only_stills
+        with patch.object(reels, 'compose_landscape') as landscape, patch.object(reels, 'compose') as portrait:
+            with self.assertRaisesRegex(ValueError, '使用动画'):
+                studio.run(None, 'US', self.out, self.tools, concept='jetfan',
+                           campaign=self.brief, bundle=True)
+            self.render.assert_called_once()
+            landscape.assert_not_called()
+            portrait.assert_not_called()
+            self.assertFalse((self.out/'report.json').exists())
+
     def test_render_error_incomplete_turntable_bad_glb_and_small_still_stop_before_edit(self):
         for problem in ['failed', 'missing frame', 'invalid glb', 'tiny image']:
             self.out = self.root/problem
@@ -163,7 +179,7 @@ class JetFanTest(unittest.TestCase):
         self.assertEqual(read(self.out/'campaign.json'), BRIEF)
         self.assert_project(self.out)
 
-    def assert_project(self, out):
+    def assert_project(self, out, clips=CLIPS):
         report = read(out/'report.json')
         product = read(out/'product.json')
         self.assertTrue(product['concept'])
@@ -185,7 +201,7 @@ class JetFanTest(unittest.TestCase):
             self.assertGreaterEqual(row['width'], 480)
             self.assertEqual(row['width'], row['height'])
         self.assertEqual((out/'model/front.png').read_bytes(), (out/'model/frames/0001.png').read_bytes())
-        self.assertEqual(report['clips'], CLIPS)
+        self.assertEqual(report['clips'], clips)
         self.assertEqual(report['posters'], POSTERS)
         self.assertEqual(report['campaign'], 'campaign.json')
         self.assertEqual(set(report['campaignHashes']), {'campaign.json', *POSTERS.values()})
@@ -199,16 +215,30 @@ class JetFanTest(unittest.TestCase):
         self.assertEqual(page.count('非实物拍摄'),1)
         for item in product['images']:
             self.assertIn('src="'+item['file']+'"', page)
-        for name in [*CLIPS.values(), *POSTERS.values(), 'model/product.glb', 'model/product.blend']:
+        for name in [*clips.values(), *POSTERS.values(), 'model/product.glb', 'model/product.blend']:
             self.assertIn(name, page)
             self.assertTrue((out/name).stat().st_size)
 
     @unittest.skipUnless(os.getenv('JETFAN_OUTPUT'), 'Set JETFAN_OUTPUT to the rendered concept project')
     def test_rendered_concept_assets_and_campaign(self):
         out = Path(os.environ['JETFAN_OUTPUT']).resolve(strict=True)
-        self.assert_project(out)
+        report = read(out/'report.json')
+        bundle = report.get('bundle', False)
+        clips = BUNDLE_CLIPS if bundle else CLIPS
+        self.assert_project(out, clips)
         model = out/'model'
         recipe = read(model/'recipe.json')
+        ffmpeg = os.environ.get('IMAGEIO_FFMPEG_EXE')
+        if bundle:
+            self.assertTrue(recipe['usage']['illustration'])
+            self.assertEqual(recipe['usage']['scene'], 'keyboard')
+            self.assertEqual(report['motion'], dict(kind='simulation', segments=1, fps=24, frames=144, silent=True))
+            self.assertFalse(list(model.glob('usage-*')))
+            source, = read(out/'product.json')['motion']
+            track = motion.checked(out, source)
+            if ffmpeg:
+                for path in [model/'usage.mp4', track]:
+                    self.assertEqual(motion._scan(ffmpeg, path), (144, 960, 540))
         self.assertEqual(recipe['template'], 'jetfan')
         self.assertTrue(recipe['illustration'])
         self.assertEqual(recipe['unit'], 'relative')
@@ -231,7 +261,6 @@ class JetFanTest(unittest.TestCase):
             self.assertEqual(body[25], 6, 'turntable should have RGBA channels')
         stills = {'images/'+view+'.png' for view in VIEWS}
         self.assertEqual(len({sha256((out/path).read_bytes()).digest() for path in stills}), 4)
-        report = read(out/'report.json')
         brief = read(out/'campaign.json')
         self.assertEqual(report['method'], brief['method'])
         for ratio, name in POSTERS.items():
@@ -243,14 +272,14 @@ class JetFanTest(unittest.TestCase):
             rows = list(csv.reader(file))[1:]
         self.assertEqual(len(rows), 7)
         durations = {}
-        for channel, movie in CLIPS.items():
+        for channel, movie in clips.items():
             path = out/movie
             with path.open('rb') as file:
                 self.assertEqual(file.read(8)[4:], b'ftyp')
             self.assertGreater(path.stat().st_size, 10000)
             self.assertGreater((out/(path.stem+'-check.jpg')).stat().st_size, 1000)
             shots = read(out/(path.stem+'-shots.json'))
-            if brief['method']=='demo':
+            if not bundle and brief['method']=='demo':
                 self.assertEqual([i['headline'] for i in shots if i['role']=='detail'],
                                  ['The nozzle','The air intake'])
             self.assertEqual(shots[0]['start'], 0)
@@ -258,15 +287,23 @@ class JetFanTest(unittest.TestCase):
             self.assertEqual((shots[0]['hook'], shots[-1]['cta']), (brief['hook'], brief['cta']))
             self.assertTrue(all(s['method'] == brief['method'] for s in shots))
             sources = {s['source'] for s in shots}
-            self.assertIn('model/frames/%04d.png', sources)
-            self.assertLessEqual(sources, stills | {'model/frames/%04d.png'})
+            if bundle:
+                self.assertEqual(sources, {source['file']})
+                self.assertTrue(all(s['continuous'] and s['sourceFrame']==round(s['start']*24) for s in shots))
+                self.assertEqual(shots[-1]['end'], 6)
+            else:
+                self.assertIn('model/frames/%04d.png', sources)
+                self.assertLessEqual(sources, stills | {'model/frames/%04d.png'})
             self.assertTrue(any(row[8] == movie and brief['hook'] in row[9] for row in rows))
             durations[channel] = shots[-1]['end']
-            ffmpeg = os.environ.get('IMAGEIO_FFMPEG_EXE')
-            if ffmpeg:
+            if ffmpeg and bundle:
+                size = (1280, 720) if channel=='youtube' else (720, 1280)
+                self.assertEqual(motion._scan(ffmpeg, path), (144, *size))
+            elif ffmpeg:
                 subprocess.run([ffmpeg, '-nostdin', '-v', 'error', '-xerror', '-i', str(path),
                                 '-map', '0:v:0', '-f', 'null', '-'], check=True, timeout=60)
-        self.assertLess(durations['tiktok'], durations['youtube'])
+        if not bundle:
+            self.assertLess(durations['tiktok'], durations['youtube'])
 
 
 if __name__ == '__main__':

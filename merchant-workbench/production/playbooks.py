@@ -1,5 +1,6 @@
 """Prepare an offline review of supplied posts. No network access or platform-wide rankings."""
 import argparse
+import csv
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -97,8 +98,8 @@ def copy_line(value, field):
     limit = LIMITS[field]
     text = line(value, limit)
     if (not re.search('[a-zA-Z]', text) or text[0] in '=+-@' or
-            re.search(r'[^\x20-\x7e‘’“”–—…£€]|[{}\\`@]', text)):
-        raise ValueError(f'{field} 请用 1–{limit} 字符的单行英文，去掉网址、公式和特殊标记。')
+            re.search(r'[^\x20-\x7e‘’“”–—…£€áéíóúñüÁÉÍÓÚÑÜ¿¡äößÄÖẞ]|[{}\\`@]', text)):
+        raise ValueError(f'{field} 请用 1–{limit} 字符的单行英文、西班牙语或德语，去掉网址、公式和特殊标记。')
     return text
 
 
@@ -238,6 +239,54 @@ def review(row, start, end, observed_on=None):
                                       observed=observed, action=line(row.get('action'),300))
 
 
+
+def buyer_feedback(raw, start, end):
+    """Keep product feedback independent from popularity metrics and merchant claims."""
+    if __package__:
+        from .catalog import check_url
+    else:
+        from catalog import check_url
+    result, seen = [], set()
+    if not isinstance(raw,list) or len(raw)>12:
+        raise ValueError('feedback 为最多 12 条记录的数组。')
+    for item in raw:
+        if not isinstance(item,dict) or item.get('type') not in ('question','review'):
+            continue
+        when = iso_day(item.get('date'))
+        if not when or not start <= when <= end:
+            continue
+        try:
+            target = check_url(item.get('url'))
+        except (TypeError, ValueError, UnicodeError):
+            continue
+        if not target.path.strip('/') or target.query and not (
+                target.hostname in ('youtube.com','www.youtube.com','m.youtube.com') and
+                target.path=='/watch' and re.fullmatch(r'v=[A-Za-z0-9_-]{11}',target.query)):
+            continue
+        key = (target.hostname.removeprefix('www.'),target.path.rstrip('/'),target.query)
+        fields = [line(item.get(k),limit) for k,limit in
+                  [('product',120),('problem',240),('improvement',240),('validation',240)]]
+        if key in seen or not all(fields) or any('@' in v or v.startswith(('=','+','-','＝','＋','－','＠')) for v in fields):
+            continue
+        seen.add(key)
+        result.append(('使用差评' if item['type']=='review' else '购买疑问',*fields,when.isoformat(),item['url']))
+    return sorted(result,key=lambda r:r[0]!='使用差评')
+
+
+def feedback_section(result):
+    rows=result['feedback']
+    title='<section id="feedback"><h2>买家反馈与商品改进</h2>'
+    if not rows:
+        return title+'<p>本期没有符合条件的差评或购买疑问。请补充带日期的评价原文链接，或记录一次真实买家访谈。</p></section>'
+    parts=[title,'<p>逐条核对原文后再立项。每个链接只取一项，样本数不能推算投诉率。以下改进和验证均为建议。</p>']
+    for kind,product,problem,idea,test,when,url in rows:
+        parts.append(f'<article><small>{kind} · {escape(product)} · {when}</small>'
+                     f'<h3>{escape(problem)}</h3><p><b>建议改进　</b>{escape(idea)}</p>'
+                     f'<p><b>验证办法　</b>{escape(test)}</p>'
+                     f'<a href="{escape(url)}" target="_blank" rel="noopener noreferrer">复核原文 ↗</a></article>')
+    return ''.join(parts)+'</section>'
+
+
 def analyze(data, today=None):
     if not isinstance(data, dict):
         raise ValueError('输入应是单个商品的 JSON 对象。')
@@ -292,6 +341,17 @@ def analyze(data, today=None):
     defaults = dict(hook=STYLES[method][2], cta='See the details.',
                     headline=STYLES[method][3], subline='Explore the details before you choose.')
     campaign = {'method': method}
+    language = data.get('language','en')
+    if language not in ('en','es','de'):
+        raise ValueError('素材语言请选择 en、es 或 de。')
+    if 'language' in data:
+        campaign['language'] = language
+    if language == 'es':
+        defaults = dict(hook='¿Qué detalle te importa más?', cta='Descubre los detalles.',
+                        headline='Una mirada de cerca', subline='Compara los detalles antes de elegir.')
+    elif language == 'de':
+        defaults = dict(hook='Worauf achtest du zuerst?', cta='Entdecke die Details.',
+                        headline='Aus der Nähe', subline='Vergleiche die Details vor deiner Entscheidung.')
     for key, default in defaults.items():
         value = data.get(key)
         campaign[key] = copy_line(default if value in ('', None) else value, key)
@@ -305,7 +365,8 @@ def analyze(data, today=None):
         if listing:
             campaign['listing']=listing
     return dict(product=product, market=market, zone=zone, first=first, today=today, days=days,
-                rows=entries, rejected=rejected, campaign=campaign, platforms=platforms, searchTerm=term or product)
+                rows=entries, rejected=rejected, campaign=campaign, platforms=platforms, searchTerm=term or product,
+                feedback=buyer_feedback(data.get('feedback',[]), first, today))
 
 
 def format_name(item):
@@ -439,7 +500,8 @@ def page(result):
 <p><b>原帖信号 · {signals}</b>　待验证的参考 · {pending}　共 {total} 条去重样本</p>{caution}
 <p>本页离线整理输入资料，未联网核对原文。点击标题复核来源。平台搜索只提供补查入口，结果需自行筛选时间和市场。</p>
 <p>同平台、同形式、同指标、同一观察日有两条以上样本时，按所示累计计数排序。发布时间和曝光时长可能不同，简写数字按近似值处理。样本顺序不代表平台实时榜、增速或成交效果。</p>
-<nav aria-label="按平台查看样本">{nav}<a href="#creative">制作建议 ↓</a></nav>
+<nav aria-label="按平台查看样本">{nav}<a href="#feedback">买家反馈 ↓</a><a href="#creative">制作建议 ↓</a></nav>
+{feedback_section(result)}
 {sections}
 <section id="creative"><h2>本轮测试 · {method}</h2><p>{direction}</p>
 <p>用自有或获授权的「{product}」素材制作两版，只换开场。保持渠道和观察期一致，对比留存与商品页点击率。</p>
@@ -467,9 +529,13 @@ def main(argv=None):
     campaign = json.dumps(result['campaign'], ensure_ascii=False, indent=2)
     dest.mkdir(mode=0o700, parents=True, exist_ok=False)
     (dest / '海外营销案例.html').write_text(document, encoding='utf-8')
+    with (dest / '商品改进清单.csv').open('x',encoding='utf-8-sig',newline='') as handle:
+        writer=csv.writer(handle)
+        writer.writerow(['类型','讨论商品','买家反馈','改进建议','验证办法','发布日期','原文链接'])
+        writer.writerows(result['feedback'])
     (dest / 'campaign.json').write_text(campaign + '\n', encoding='utf-8')
     return dict(ok=True, directory=str(dest.resolve()), method=result['campaign']['method'],
-                signals=len(result['campaign']['examples']), references=sum(bool(e['issue']) for e in result['rows']),
+                feedback=len(result['feedback']), signals=len(result['campaign']['examples']), references=sum(bool(e['issue']) for e in result['rows']),
                 excluded=sum(result['rejected'].values()))
 
 

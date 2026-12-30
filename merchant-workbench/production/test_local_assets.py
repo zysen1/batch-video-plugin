@@ -149,9 +149,15 @@ class LocalAssetsTest(unittest.TestCase):
             for stem in ('YouTube','TikTok'):
                 self.assertGreater((root/(stem+'.mp4')).stat().st_size,10000)
                 timeline = json.loads((root/(stem+'-shots.json')).read_text(encoding='utf-8'))
-                used = {sources[row['source']] for row in timeline}
-                self.assertEqual(bool(n),'image' in used)
-                self.assertEqual(bool(m),'video-frame' in used)
+                if product.get('motion'):
+                    self.assertEqual(len(product['motion']),m)
+                    self.assertTrue(all(row['continuous'] for row in timeline))
+                    self.assertEqual({row['source'] for row in timeline},{c['file'] for c in product['motion']})
+                    self.assertEqual(round(timeline[-1]['end']*24),report['motion']['frames'])
+                else:
+                    used = {sources[row['source']] for row in timeline}
+                    self.assertEqual(bool(n),'image' in used)
+                    self.assertEqual(bool(m),'video-frame' in used)
             for filename in [report['marketPack'],report['marketCopy'],report['post'],report['postCopy'],
                              *report['posters'].values(),'打开审片.html','7days.csv']:
                 self.assertGreater((root/filename).stat().st_size,55)

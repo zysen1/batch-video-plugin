@@ -7,6 +7,13 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
+if __package__:
+    from .channels import LANGUAGES
+else:
+    from channels import LANGUAGES
+
+HOOK_EXAMPLES = {'en':'Take a closer look.', 'es':'Mira este detalle.', 'de':'Schau genauer hin.'}
+
 HEAD="""<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>商品短片 · 内部审阅</title><style>
 *{box-sizing:border-box}body{background:#f4f5f1;color:#142f29;margin:0;font:15px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
@@ -68,8 +75,8 @@ function promptFor(change,request){
 }
 get('revise').onclick=e=>{
   const text=get('hook').value.trim();
-  if(!/[A-Za-z]/.test(text)||text.length>72||/^[=+@-]|[^\x20-\x7e‘’“”–—…£€]|[{}\\<>\x60]|https?:\/\/|www\./i.test(text)){
-    get('feedback').textContent='请填写 1 至 72 字符的单行英文开场，不含网址或指令。';get('hook').focus();return
+  if(!/[A-Za-z]/.test(text)||text.length>72||/^[=+@-]|[^\x20-\x7e‘’“”–—…£€áéíóúñüÁÉÍÓÚÑÜ¿¡äößÄÖẞ]|[{}\\<>\x60]|https?:\/\/|www\./i.test(text)){
+    get('feedback').textContent='请填写 1 至 72 字符的单行英文、西班牙语或德语开场，不含网址或指令。';get('hook').focus();return
   }
   copyText(promptFor('--hook '+JSON.stringify(text),'只改 '+data[at].channel+' 的开场，保留另一版和现有排期。'),e.currentTarget)
 };
@@ -134,9 +141,9 @@ def _cuts(folder,rows,info):
     return cuts
 
 
-def _campaign(folder,info,escape):
+def _campaign(folder,info,escape,*,include_language=False):
     if not info.get('campaign'):
-        return '',0
+        return ('',0,'en') if include_language else ('',0)
     if __package__:
         from . import creatives
     else:
@@ -174,7 +181,7 @@ def _campaign(folder,info,escape):
                 text+='　'+escape(row['reason'])
             text+='</p>'
         text+='</details>'
-    return text,total
+    return (text,total,data.get('language','en')) if include_language else (text,total)
 
 
 def write(folder,p,trends,info):
@@ -193,7 +200,8 @@ def write(folder,p,trends,info):
                 next((i for i,c in enumerate(cuts) if c['file']),0))
     # Check the combined byte budget before opening either video. Keep large
     # projects usable in their original directory without reading whole files.
-    campaign,poster_size=_campaign(folder,info,escape)
+    campaign,poster_size,language=_campaign(folder,info,escape,include_language=True)
+    label=LANGUAGES[language]
     embed=poster_size+sum((folder/c['file']).stat().st_size for c in cuts if c['file'])<LIMIT
     page=HEAD+'<article><section><nav class="versions">'
     if campaign:
@@ -230,7 +238,7 @@ def write(folder,p,trends,info):
         page+=f'<noscript>{cut["channel"]}</noscript><video controls muted playsinline preload="metadata" id="{ident}"{attrs}></video>'
     page+='''<div class="caption"><small id="note"></small>
 <a id="open">打开原片</a><a id="check">抽帧图</a></div></section><section>'''
-    page+=f"<small>{escape(info['market'])}　 /　{escape(p.get('color',''))}　 /　{len(p['images'])} 张商品图</small><h1>{escape(p['name'])}</h1>"
+    page+=f"<small>{escape(info['market'])}　 /　{label}　 /　{escape(p.get('color',''))}　 /　{len(p['images'])} 张商品图</small><h1>{escape(p['name'])}</h1>"
     items=trends.get('items',[])
     ref=items[0] if items else None
     if info.get('marketPack')=='上架与发布.html':
@@ -246,10 +254,10 @@ def write(folder,p,trends,info):
     cut=cuts[active]
     page+='<div class="draft"><small id="label">'+('封面短句' if active else '标题')+'</small>'
     for i,line in enumerate(cut['lines']):
-        page+=('','<small>简介</small>','<small>首条评论</small>')[i]+f'<p id="line{i}">{escape(line)}</p>'
+        page+=('','<small>简介</small>','<small>首条评论</small>')[i]+f'<p id="line{i}" lang="{language}">{escape(line)}</p>'
     page+='</div>'
     page+=f'''<div class="edits" id="edits">
-    <label><small id="editLabel">修改英文开场</small><input id="hook" maxlength="72" placeholder="例如 Take a closer look." aria-label="英文开场"><button id="revise">复制改片指令</button></label>
+    <label><small id="editLabel">修改视频开场</small><input id="hook" maxlength="72" lang="{language}" placeholder="例如 {HOOK_EXAMPLES[language]}" aria-label="{label}开场"><button id="revise">复制改片指令</button></label>
     <label><small>七天计划首日 · {escape(rows[0][1])}</small><input id="date" type="date" value="{escape(rows[0][0])}" aria-label="七天计划首日"><button id="schedule">复制排期指令</button></label>
     <small>把指令粘贴到原豆包会话，确认后生成新版。原件保留，不会自动发布。</small></div>
     <p id="feedback" role="status"></p><textarea hidden readonly id="manual" aria-label="手动复制"></textarea>

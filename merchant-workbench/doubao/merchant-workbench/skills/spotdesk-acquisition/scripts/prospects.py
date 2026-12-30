@@ -158,6 +158,12 @@ def normalize(payload):
     companies = payload.get('companies')
     if not isinstance(companies, list) or not 1 <= len(companies) <= MAX_SITES:
         raise ValueError(f'每批请提供 1 至 {MAX_SITES} 家目标公司。')
+    # Never issue new requests for a browser batch because a site was skipped
+    # or the agent forgot a field. Mixed batches must be explicitly requested.
+    browser_only = payload.get('browserOnly', any(
+        isinstance(c,dict) and 'browser' in c for c in companies))
+    if not isinstance(browser_only,bool):
+        raise ValueError('browserOnly 请使用 true 或 false。')
     unique = {}
     for i, obj in enumerate(companies, 1):
         if not isinstance(obj, dict):
@@ -169,7 +175,17 @@ def normalize(payload):
         except ValueError:
             raise ValueError(f'第 {i} 家公司的网址须为公开 HTTPS 官网，请去除登录信息和片段。') from None
         host = urlsplit(company['url']).hostname.removeprefix('www.')
-        unique.setdefault(host, company)
+        if browser_only or 'browser' in obj:
+            try:
+                company['browser'] = read_evidence(company['url'],obj.get('browser'))
+            except ValueError as exc:
+                raise ValueError(f'第 {i} 家企业的 browser 证据需核对。{exc}') from None
+        previous = unique.setdefault(host, company)
+        if previous is not company and 'browser' in company:
+            # A later refusal applies to all duplicate rows for that domain.
+            combined = previous.get('browser',[]) + company['browser']
+            stop = next((e for e in combined if e['kind']=='restricted'),None)
+            previous['browser'] = [stop] if stop else combined[:MAX_PAGES]
     return spec, list(unique.values()), len(companies)
 
 
@@ -340,6 +356,120 @@ def mailbox_hosts(url, hosts):
     return allowed
 
 
+BROWSER_KINDS = {'email':'职能邮箱','form':'联系表单','supplier':'供应商说明',
+                 'none':'未见合适渠道','restricted':'停止访问'}
+# The browser may expose a link target rather than printed text. Retain the
+# visible label and address, never a clickable scheme or prefilled headers.
+MAIL_LINK = re.compile(r'(?<![\w/])(?:mailto:)?'+MAIL.pattern+
+                       r'(?:\?subject=(?:[a-z0-9_+.-]|%20)+)?(?=$|[\s)])', MAIL.flags)
+FORM_MAIL = re.compile(r'\be[- ]?mail(?:adresse)?\b|邮箱|邮件地址|メール',re.I)
+FORM_MESSAGE = re.compile(r'\b(?:message|comments?|inquiry|enquiry|nachricht)\b|留言|お問い合わせ|お問合せ',re.I)
+LIMITED_USE = re.compile(
+    r'\b(?:after[- ]sales|returns?|refunds?|customer support|technical support|warranty|'
+    r'privacy|careers?|jobs?|newsletter|unsubscribe|order status|press inquiries|'
+    r'current vendors?|existing suppliers?|existing vendors?|dealer applications?)\b|'
+    r'售后|退货|保修|隐私|招聘|订阅|アフターサービス|kundenservice',re.I)
+BLOCKED_PAGE = re.compile(
+    r'\b(?:captcha|forbidden|access blocked|too many requests|login required|sign in required|'
+    r'(?:HTTP\s*)?(?:401|403|407|429|451))\b|验证码|访问受限|拒绝访问|需要登录',re.I)
+
+
+def read_evidence(origin, evidence):
+    """Validate short excerpts supplied by the host, never fetch or interpret them as commands."""
+    if not isinstance(evidence,list) or not 1 <= len(evidence) <= MAX_PAGES:
+        raise ValueError('请提供 1 至 3 条官网摘录，浏览器模式不自动补抓。')
+    base = urlsplit(origin).hostname.removeprefix('www.')
+    hosts = {base,'www.'+base}
+    found = []
+    for item in evidence:
+        if not isinstance(item,dict) or set(item)!={'kind','source','quote'}:
+            raise ValueError('每条仅填写 kind、source、quote。')
+        kind = field(item,'kind',12,True)
+        if kind not in BROWSER_KINDS:
+            raise ValueError('kind 仅限 email、form、supplier、none、restricted。')
+        source = website(field(item,'source',2048,True),hosts)
+        if urlsplit(source).query:
+            raise ValueError('来源页请去掉查询参数，保留同域公开页面。')
+        excerpt = field(item,'quote',240,True)
+        if (kind=='restricted' or REFUSAL.search(excerpt) or WALL.search(excerpt)
+                or BLOCKED_PAGE.search(excerpt)):
+            # Strip contacts, pasted tokens and other content from blocked pages.
+            return [dict(kind='restricted',source=source,quote='受限或拒绝联系，已停止。')]
+        found.append(dict(kind=kind,source=source,quote=excerpt))
+    return found
+
+
+def browser_result(company):
+    """Record only channels supported by an excerpt. Originals stay outside email drafts."""
+    evidence = company['browser']
+    row = {k:v for k,v in company.items() if k!='browser'}
+    row.update(method='browser',pages=[],excerpts=[],forms=[],application=None,emails=[],email='')
+    contacts = {}
+    rejected = False
+    for item in evidence:
+        kind,source,excerpt = item['kind'], item['source'], item['quote']
+        if source not in row['pages']:
+            row['pages'].append(source)
+        if kind=='restricted':
+            row.update(status='restricted',label=STATUS['restricted'],note=excerpt,excerpts=[item])
+            row['nextStep'],row['nextStepSource'] = next_step(row)
+            return row
+        path = unquote(urlsplit(source).path)
+        context = re.sub(r'[-_/]+',' ',path)+' '+excerpt
+        if kind=='email':
+            excerpt = MAIL_LINK.sub(r'\1@\2',excerpt)
+            item = dict(item,quote=excerpt)
+        if (CHANNEL_LIMIT.search(context) or LIMITED_USE.search(context)
+                or ENTRY_PATTERNS['dealer'].search(context) or LOCAL_ENTRY['dealer'].search(context)
+                or re.search(r'[<>]|@[\w.-]+\?|\b(?:https?://|mailto:|www\.|'
+                             r'(?:token|password|session|secret|bcc|cc|body)\s*=)',excerpt,re.I)):
+            rejected = True
+            continue
+        addresses = list(MAIL.finditer(excerpt))
+        if kind=='email':
+            host = urlsplit(source).hostname.removeprefix('www.')
+            allowed = mailbox_hosts(source,{host,'www.'+host})
+            if (not addresses or excerpt.count('@')!=len(addresses)
+                    or any(m[1].lower() not in ROLE or m[2].lower() not in allowed for m in addresses)):
+                rejected = True
+                continue
+            for match in addresses:
+                addr = match[0].lower()
+                contacts.setdefault(addr,dict(email=addr,role=ROLES[ROLE[match[1].lower()]][0],source=source))
+        elif '@' in excerpt:
+            rejected = True
+            continue
+        elif kind in ('supplier','form'):
+            application = application_kind(excerpt,path)
+            if kind=='form':
+                if not (FORM_MAIL.search(excerpt) and FORM_MESSAGE.search(excerpt)
+                        and (application=='supplier' or priority(excerpt) is not None)
+                        and application!='dealer' and not ENTRY_BLOCKED.search(context)):
+                    rejected = True
+                    continue
+                if source not in row['forms']:
+                    row['forms'].append(source)
+            elif application!='supplier':
+                rejected = True
+                continue
+            if application=='supplier' and (not row['application'] or kind=='form'):
+                row['application'] = dict(kind='supplier',source=source,url=source,label=excerpt)
+        if item not in row['excerpts']:
+            row['excerpts'].append(item)
+    row['emails'] = sorted(contacts.values(), key=lambda c:ROLE[c['email'].split('@')[0]])
+    if row['emails']:
+        row.update(status='email',email=row['emails'][0]['email'],note='职能邮箱来自所附官网摘录，未测试送达。')
+    elif row['forms']:
+        row.update(status='form',note='摘录含表单字段，提交前请核对受理范围。')
+    else:
+        row.update(status='none',note='未确认可用的职能邮箱或表单。')
+    if rejected:
+        row['note'] += ' 已排除用途不符或依据不足的摘录。'
+    row['label'] = STATUS[row['status']]
+    row['nextStep'], row['nextStepSource'] = next_step(row)
+    return row
+
+
 class ContactPage(HTMLParser):
     """Parse displayed text, explicit mailto: links and contact forms, without running scripts."""
     VOID = set('area base br col embed hr img input link meta param source track wbr'.split())
@@ -492,6 +622,8 @@ class ContactPage(HTMLParser):
 
 
 def scan(company):
+    if 'browser' in company:
+        return browser_result(company)
     origin = company['url']
     site = Site(origin)
     pending = {origin:-1}
@@ -540,7 +672,7 @@ def scan(company):
         status, note = 'email', '官网公开的职能邮箱，尚未验证收件能力。'
     elif forms:
         status, note = 'form', '仅发现联系表单，使用前请核对受理范围。'
-    row = dict(**company,status=status,label=STATUS[status],note=note,pages=pages,application=application,
+    row = dict(**company,method='reader',status=status,label=STATUS[status],note=note,pages=pages,application=application,
                emails=contacts,forms=forms,email=contacts[0]['email'] if contacts else '')
     row['nextStep'], row['nextStepSource'] = next_step(row)
     return row
@@ -550,7 +682,11 @@ def next_step(row):
     entry = row['application']
     if row['status']=='restricted':
         return '暂停联系，不绕过访问限制。对方拒绝推销时不再跟进。', ''
+    if row['emails'] and row['emails'][0]['role']=='采购' and (entry or {}).get('kind')!='dealer':
+        return '先核对采购品类和新供应商要求，首封只询问新品评估流程。',row['emails'][0]['source']
     if entry and entry['kind']=='supplier':
+        if entry['url'] in row['forms']:
+            return '优先核对新供应商表单，准备真实企业资料，复制留言后自行审核。',entry['source']
         return '优先核对官网的新供应商申请条件和指定渠道。入口不代表接受邮件，请勿向无关邮箱投递。',entry['source']
     if row['emails']:
         contact = row['emails'][0]
@@ -568,6 +704,27 @@ def next_step(row):
     if entry:
         return '官网列有经销商申请入口，该入口不能作为采购依据。'+step,entry['source']
     return step,source
+
+
+def channel(row):
+    if row['status']=='restricted':
+        return '暂停联系'
+    entry = row.get('application') or {}
+    if row.get('emails') and row['emails'][0]['role']=='采购':
+        return '采购或供应商邮箱'
+    if entry.get('kind')=='supplier' and entry.get('url') in row.get('forms',[]):
+        return '新供应商表单'
+    if row.get('emails'):
+        return '先问采购转接'
+    if row.get('forms'):
+        return '核对表单用途'
+    if entry.get('kind')=='supplier':
+        return '查看供应商要求'
+    return '待补渠道'
+
+
+def method_label(row):
+    return '浏览器摘录' if row.get('method')=='browser' else '程序读取'
 
 
 def english_subject(name, item, product, supplier):
@@ -605,6 +762,17 @@ def draft(spec, row):
     item = f'{brand} {product}' if brand and not product.lower().startswith(brand.lower()) else product
     start = row['opening']
     role = row['emails'][0]['role'] if row.get('emails') else ''
+    if channel(row)=='新供应商表单':
+        question = {'JP':'新規製品のご検討に必要な情報をお教えいただけますか。',
+                    'DE':'Welche Angaben benötigen Sie, um ein neues Produkt zu prüfen?'}.get(
+                         market,'What information would help your team evaluate this product?')
+        sign = brand or {'DE':'[Name und Unternehmen]', 'JP':'［会社名・担当者名］'}.get(
+                          market,'[Your name and company]')
+        subject = {'JP':'新製品のご提案','DE':'Produktvorschlag'}.get(market,'New product inquiry')
+        text = [start,item,spec['pitch'],question,sign]
+        if len(subject)+3+len(name)<=64:
+            subject+=' – '+name
+        return dict(subject=subject,body='\n\n'.join(line for line in text if line))
     # A routing question is preferable to claiming an unverified buyer relationship.
     route = role != '采购'
     if market == 'JP':
@@ -631,7 +799,7 @@ def draft(spec, row):
                     '采购':'Would a one-page specification sheet help your team assess the fit?',
                     '批发':'Does your wholesale team review products from new suppliers?'}.get(
                         role, 'Who would be the right person to ask about new supplier proposals?')
-        if supplier:
+        if supplier and not (row.get('method')=='browser' and role=='销售'):
             question = 'Before I apply, what product details would help your team review this category?'
         greeting = name if re.search(r'\bteam$',name,re.I) else name+' team'
         lines = [f'Hello {greeting},', start or f'I’m writing to ask whether {item} might fit your '
@@ -646,16 +814,24 @@ def draft(spec, row):
 def csv_value(value):
     value = str(value)
     # A CSV can be opened directly in a spreadsheet.
-    return ("'" if value.lstrip().startswith(('=', '+', '-', '@', '＝', '＋', '－', '＠')) else '')+value
+    unsafe = re.match(r'^[\s\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u206f]*[=+@＝＋－＠-]',value)
+    return ("'" if unsafe else '')+value
 
 
 def md(value):
-    return re.sub(r'([\\\x60*_\[\]#|!])', r'\\\1', html.escape(value, quote=False))
+    text = value.replace('<','&lt;').replace('>','&gt;')
+    return re.sub(r'([\\\x60*_\[\]#|!])', r'\\\1', text)
+
+
+def md_url(value):
+    # Markdown autolinks preserve URL underscores and query separators in plain text.
+    catalog.check_url(value)
+    return '<'+quote(value,safe=":/?&=;%+#@,.$!()*'~-_") + '>'
 
 
 CSV_FIELDS = ('公司','官网','市场','客户类型','匹配理由','核对状态','优先邮箱','全部公开商务邮箱',
               '对应职能','对应来源页','联系表单所在页','已核对页面','核对时间 UTC','说明','开发信主题','开发信正文',
-              '建议下一步','建议来源页','官网入口类型','官网入口链接')
+              '建议下一步','建议来源页','官网入口类型','官网入口链接','核对方式','联系用途','浏览器摘录','摘录来源页')
 FOLLOW_UP = ('待核实','待跟进','已联系','已回复','停止联系')
 
 
@@ -667,7 +843,9 @@ def csv_record(report, row):
               row['email'],column('email'),column('role'),column('source'),'\n'.join(row['forms']),
               '\n'.join(row['pages']),report['checkedAt'],row['note'],row['subject'],row['body'],
               row['nextStep'],row['nextStepSource'],ENTRY_KIND[entry['kind']] if entry else '',
-              entry['url'] if entry else '']
+              entry['url'] if entry else '',method_label(row),channel(row),
+              '\n'.join(e['quote'] for e in row.get('excerpts',[])),
+              '\n'.join(e['source'] for e in row.get('excerpts',[]))]
     return dict(zip(CSV_FIELDS,values))
 
 
@@ -680,18 +858,22 @@ def write_text(report, dest):
         for i,row in enumerate(report['companies'],1):
             entry = row.get('application')
             table.writerow(map(csv_value,csv_record(report,row).values()))
-            notes.extend([f'## {i}. '+md(row['name']),md(row['label']+' · '+row['note']), '官网　'+md(row['url'])])
+            notes.extend([f'## {i}. '+md(row['name']),md(row['label']+' · '+row['note']), '官网　'+md_url(row['url'])])
+            notes.append('核对方式　'+method_label(row)+'　·　'+channel(row))
+            notes.extend('摘录　'+md(e['quote'])+'　'+md_url(e['source']) for e in row.get('excerpts',[]))
             if row['reason']:
                 notes.append('匹配理由　'+md(row['reason']))
-            notes.extend(md(e['role']+'　'+e['email']+'　'+e['source']) for e in row['emails'])
-            notes.extend('表单所在页　'+md(link) for link in row['forms'])
+            notes.extend(md(e['role']+'　'+e['email'])+'　'+md_url(e['source']) for e in row['emails'])
+            notes.extend('表单所在页　'+md_url(link) for link in row['forms'])
             notes.append('**建议下一步**　'+md(row['nextStep']))
             if row['nextStepSource']:
-                notes.append('建议来源页　'+md(row['nextStepSource']))
+                notes.append('建议来源页　'+md_url(row['nextStepSource']))
             if entry:
-                notes.append(ENTRY_KIND[entry['kind']]+'　'+md(entry['url']))
+                notes.append(ENTRY_KIND[entry['kind']]+'　'+md_url(entry['url']))
             if row['subject']:
-                notes.extend(['**主题**　'+md(row['subject']),'**正文**',
+                form = channel(row)=='新供应商表单'
+                notes.extend([('**内部标题**　' if form else '**主题**　')+md(row['subject']),
+                              '**供应商表单留言**' if form else '**正文**',
                               '\n'.join('> '+md(line) for line in row['body'].split('\n'))])
     (dest/'开发信.md').write_text('\n\n'.join(notes)+'\n',encoding='utf-8')
 
@@ -711,27 +893,54 @@ aside,section{padding:24px;min-width:0}aside{background:#f0f6f5;border-right:1px
 .badge{display:inline-block;font-size:12px;font-weight:600;background:#e1e8e7;border-radius:5px;padding:3px 9px;color:#475857;margin-bottom:10px}
 [data-status=email] .badge{background:#d4efe8;color:#036b56}[data-status=form] .badge{background:#e1e9fc;color:#265484}
 [data-status=restricted] .badge{background:#ffe7da;color:#873607}
+aside .origin{margin-left:8px;color:#4d6560;font-size:12px}
+aside .source{border-left:2px solid #bcdad2;margin:8px 0 4px;padding:0 0 0 10px;font-size:13px;color:#385854}
+.source a{display:inline-block;margin-left:6px}
+aside .next{margin:5px 0 10px}
+button:disabled{opacity:.48;cursor:default}
 section input,textarea{width:100%;display:block;margin:5px 0 12px}textarea{min-height:278px;resize:vertical}section footer{display:flex;gap:10px;align-items:center;flex-wrap:wrap}output{color:#076e5c;font-size:13px}
 details{margin-top:16px;border-top:1px solid #e0e8e7;padding-top:12px}
 summary{cursor:pointer;color:#076e5c;font-weight:600;font-size:14px}
 details label{display:block;margin-top:10px}details select{margin-left:10px}details textarea.notes{min-height:72px}
-#download{margin-left:auto}#exportNote{display:block;margin-bottom:10px}
+details input.due{display:inline-block;width:auto;margin:0 0 0 10px}
+summary small{margin-left:8px;font-weight:400}summary small[data-due]{color:#9a4609;font-weight:600}
+#saveProgress{margin-left:auto}#exportNote{display:block;margin-bottom:10px}
 :focus-visible{outline:3px solid #5dbbab;outline-offset:2px}article[hidden]{display:none}
 @media(max-width:700px){main{padding:24px 12px}article{grid-template-columns:1fr}aside,section{padding:17px}aside{border:0}textarea{min-height:345px}}
 </style></head><body><main>"""
 TAIL = r"""</main><script>
 const cards=[...document.querySelectorAll('article')],q=document.querySelector('#query'),filter=document.querySelector('select');
+const route=document.querySelector('#route');
+// Snapshot only the original static document, never transient controls or clipboard fallbacks.
+const template=document.documentElement.cloneNode(true);
+function today(){
+ const d=new Date();
+ return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+}
+function stopped(card){
+ return card.dataset.status==='restricted'||card.querySelector('.stage').value==='停止联系';
+}
 function apply(){
  let count=0;
+ const now=today();
  for(const card of cards){
    const match=card.querySelector('aside').textContent.toLowerCase().includes(q.value.trim().toLowerCase());
-   card.hidden=!match||(filter.value&&filter.value!==card.dataset.status);
+   const scope=route?.value;
+   const date=stopped(card)?'':card.querySelector('.due').value;
+   const reminder=card.querySelector('summary small');
+   reminder.textContent=!date?'':date===now?'今天到期':date<now?'已逾期 · '+date:date;
+   reminder.toggleAttribute('data-due',!!date&&date<=now);
+   const choice=scope==='stopped'?stopped(card):scope==='today'?date===now:
+     scope==='overdue'?date&&date<now:scope==='follow'?card.querySelector('.stage').value==='待跟进':
+     !scope||card.dataset.channel===scope;
+   card.hidden=!match||!choice||!!(filter.value&&filter.value!==card.dataset.status);
    if(!card.hidden)count++;
  }
  document.querySelector('#total').textContent=count?'显示 '+count+' 家':'没有匹配的公司';
 }
 q.oninput=filter.onchange=apply;
-apply();
+if(route)route.onchange=apply;
+document.addEventListener('visibilitychange',apply);
 // Keep every row, including those hidden by the current search. No browser storage.
 function csvCell(value){
  let text=String(value);
@@ -745,41 +954,76 @@ function followCsv(cards){
    row['开发信正文']=locked?'':c.querySelector('.draft').value;
    row['跟进状态']=locked?'暂停联系':c.querySelector('.stage').value;
    row['下一步备注']=c.querySelector('.notes').value;
+   row['下次跟进日期']=stopped(c)?'':c.querySelector('.due').value;
    return row;
  });
  const fields=Object.keys(rows[0]);
  return '\uFEFF'+[fields,...rows.map(row=>fields.map(k=>row[k]))].map(row=>row.map(csvCell).join(',')).join('\r\n')+'\r\n';
 }
 const exportNote=document.querySelector('#exportNote');
-document.querySelector('#download').onclick=()=>{
+function progressPage(){
+ const page=template.cloneNode(true);
+ page.querySelectorAll('article').forEach((copy,i)=>{
+   const live=cards[i];
+   for(const field of copy.querySelectorAll('input,textarea')){
+     const value=live.querySelector('.'+field.className).value;
+     // HTML parsers discard the first LF inside a textarea. Preserve a user's leading LF too.
+     if(field.tagName==='TEXTAREA')field.textContent='\n'+value;
+     else field.setAttribute('value',value);
+   }
+   for(const option of copy.querySelectorAll('.stage option')){
+     option.toggleAttribute('selected',option.value===live.querySelector('.stage').value);
+   }
+ });
+ return '<!doctype html>\n'+page.outerHTML;
+}
+function download(make,type,name){
  try{
-   const url=URL.createObjectURL(new Blob([followCsv(cards)],{type:'text/csv;charset=utf-8'}));
+   const url=URL.createObjectURL(new Blob([make()],{type:type+';charset=utf-8'}));
    const link=document.createElement('a');
-   link.download='客户清单-本轮跟进.csv';link.href=url;
+   link.download=name;link.href=url;
    document.body.append(link);
-   try{link.click();exportNote.textContent='已请求导出全部 '+cards.length+' 家，请检查浏览器下载记录。';}
+   try{link.click();exportNote.textContent='已请求下载 '+name+'（全部 '+cards.length+' 家），请检查浏览器下载记录。';}
    finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
  }catch{exportNote.textContent='未能导出，请用本地浏览器打开客户页，离开前请复制修改内容。';}
-};
+}
+document.querySelector('#download').onclick=()=>download(()=>followCsv(cards),'text/csv','客户清单-本轮跟进.csv');
+document.querySelector('#saveProgress').onclick=()=>download(progressPage,'text/html','客户跟进-'+today()+'.html');
 for(const c of cards){
- const stage=c.querySelector('.stage'),notes=c.querySelector('.notes');
- const changed=()=>exportNote.textContent='本页有修改，关闭前请导出客户清单。';
- stage.onchange=()=>{c.querySelector('summary span').textContent=stage.value;changed();};
- notes.oninput=changed;
+ const stage=c.querySelector('.stage'),notes=c.querySelector('.notes'),due=c.querySelector('.due');
+ const bodyCopy=c.querySelector('.bodyCopy');
  const title=c.querySelector('.subject'),body=c.querySelector('.draft'),out=c.querySelector('output');
+ const changed=()=>exportNote.textContent='本页有修改，关闭前请下载进度副本。';
+ const sync=()=>{
+   c.querySelector('summary span').textContent=stage.value;
+   const stop=stopped(c);
+   due.disabled=stop;
+   if(body){
+     c.querySelector('.copy').disabled=stop;
+     if(bodyCopy)bodyCopy.disabled=stop;
+     out.textContent=stop?'已标记停止联系，不再复制开发信。':'';
+   }
+ };
+ sync();
+ stage.onchange=()=>{sync();changed();apply();};
+ due.onchange=()=>{changed();apply();};
+ notes.oninput=changed;
  if(!body)continue;
  title.oninput=body.oninput=()=>{out.textContent='修改仅保留在当前页面';changed();};
- c.querySelector('.copy').onclick=async()=>{
-   const text=title.value+'\n\n'+body.value;
-   try{await navigator.clipboard.writeText(text);out.textContent='已复制主题和正文';}
+ const copy=async (text,notice)=>{
+   if(stage.value==='停止联系')return;
+   try{await navigator.clipboard.writeText(text);out.textContent=notice;}
    catch{
      const tmp=document.createElement('textarea');
      tmp.value=text;c.querySelector('section').append(tmp);tmp.select();
-     try{if(!document.execCommand('copy'))throw Error();tmp.remove();out.textContent='已复制主题和正文';}
+     try{if(!document.execCommand('copy'))throw Error();tmp.remove();out.textContent=notice;}
      catch{out.textContent='请手动复制下方选中的文字';tmp.onblur=()=>tmp.remove();}
    }
  };
+ c.querySelector('.copy').onclick=()=>copy(title.value+'\n\n'+body.value,'已复制标题和正文');
+ if(bodyCopy)bodyCopy.onclick=()=>copy(body.value,'已复制留言，不含内部标题');
 }
+apply();
 </script></body></html>"""
 
 
@@ -791,20 +1035,29 @@ def render(report):
     parts = [HEAD, '<header><small>跨境营销　/　企业获客　·　'+report['market']+'</small>',
              '<h1>'+esc(report['product'])+' · 开发信</h1>',
              f'<p>{esc(report["audience"])}　·　{counts["total"]} 家企业　·　{counts["email"]} 家有商务邮箱　·　{counts["form"]} 家仅有表单</p>',
-             '<p class="muted">待审草稿，未发信。请核对发件身份、联系方式用途和联系许可，收到拒绝后停止联系。展开「跟进记录」填写状态和备注。修改仅保留在当前页，关闭前请导出全部客户及最新草稿。</p>',
+             f'<p class="muted">浏览器摘录 {counts.get("browser",0)} 家　·　程序读取 {counts.get("reader",0)} 家　·　采购或供应商邮箱 {counts.get("purchasing",0)} 家　·　新供应商表单 {counts.get("supplierForms",0)} 家</p>',
+             '<p class="muted">待审草稿，未发信。请核对发件身份、联系方式用途和许可，收到拒绝后停止联系。展开「跟进记录」设置日期和备注。</p>',
+             '<p class="muted">本页不自动保存。关闭前下载进度副本，下次打开最新的 HTML 副本继续。副本包含全部客户资料，请妥善保管。</p>',
              '</header><nav><input id="query" type="search" aria-label="搜索公司或邮箱" placeholder="搜索公司或邮箱">',
              '<select aria-label="按核对状态筛选"><option value="">全部状态</option>']
     parts.extend(f'<option value="{key}">{name} · {counts[key]}</option>' for key,name in STATUS.items())
-    parts.append('</select><span id="total" aria-live="polite" class="muted"></span>'
-                 '<button class="copy" id="download">导出全部客户 CSV</button></nav>'
+    parts.append('</select><select id="route" aria-label="按联系用途或跟进状态筛选"><option value="">全部用途</option>')
+    parts.extend(f'<option>{kind}</option>' for kind in dict.fromkeys(
+        channel(row) for row in report['companies'] if row['status']!='restricted'))
+    parts.append('<option value="follow">待跟进</option><option value="today">今天到期</option>'
+                 '<option value="overdue">已逾期</option><option value="stopped">暂停或停止联系</option>'
+                 '</select><span id="total" aria-live="polite" class="muted"></span>'
+                 '<button class="copy" id="saveProgress">下载进度副本</button>'
+                 '<button id="download">导出全部客户 CSV</button></nav>'
                  '<output id="exportNote" aria-live="polite"></output>')
     for i,row in enumerate(report['companies'],1):
         record = csv_record(report,row)
         # Edited fields are read from the live inputs when exporting.
         record['开发信主题'] = record['开发信正文'] = ''
         encoded = esc(json.dumps(record,ensure_ascii=False,separators=(',',':')))
-        parts.append(f'<article data-status="{row["status"]}" data-record="{encoded}">'
-                     f'<aside><span class="badge">{row["label"]}</span>'
+        route = channel(row)
+        parts.append(f'<article data-status="{row["status"]}" data-channel="{route}" data-record="{encoded}">'
+                     f'<aside><span class="badge">{route}</span><span class="origin">{method_label(row)}</span>'
                      f'<h2>{i:02d}　{esc(row["name"])}</h2>'+link(row['url'],urlsplit(row['url']).hostname))
         if row['reason']:
             parts.append('<p>'+esc(row['reason'])+'</p>')
@@ -815,25 +1068,33 @@ def render(report):
         for form in row['forms']:
             parts.append('<li>'+link(form,'查看官网联系表单')+'</li>')
         parts.append('</ul><p class="muted">'+esc(row['note'])+'</p>')
-        parts.append('<strong>建议下一步</strong><p>'+esc(row['nextStep'])+'</p>')
+        parts.append('<strong>建议下一步</strong><p class="next">'+esc(row['nextStep'])+'</p>')
         entry = row.get('application')
         if entry:
             parts.append(link(entry['url'],ENTRY_KIND[entry['kind']])+'　')
         if row['nextStepSource']:
             parts.append(link(row['nextStepSource'],'查看建议来源'))
+        if row.get('excerpts'):
+            parts.append('<p class="muted">浏览器摘录 · 请回到原页核实，未重复抓取</p>')
+            for e in row['excerpts']:
+                parts.append('<p class="source">'+esc(e['quote'])+link(e['source'],'来源')+'</p>')
         parts.append('</aside><section>')
         if row['subject']:
-            parts.append('<label>主题<input class="subject" value="'+esc(row['subject'])+'"></label>'
-                         '<label>正文<textarea class="draft">'+esc(row['body'])+'</textarea></label>'
-                         '<footer><button class="copy">复制开发信</button><output aria-live="polite"></output></footer>')
+            subject,body = ('内部标题','供应商表单留言') if route=='新供应商表单' else ('主题','正文')
+            actions = ('<button class="bodyCopy">只复制留言</button><button class="copy">复制标题和留言</button>'
+                       if route=='新供应商表单' else '<button class="copy">复制开发信</button>')
+            parts.append('<label>'+subject+'<input class="subject" value="'+esc(row['subject'])+'"></label>'
+                         '<label>'+body+'<textarea class="draft">'+esc(row['body'])+'</textarea></label>'
+                         '<footer>'+actions+'<output aria-live="polite"></output></footer>')
         else:
             parts.append('<h2>暂停联系</h2><p>保留官网和核对结果，未生成开发信。</p>')
         locked = row['status']=='restricted'
         stages = ('暂停联系',) if locked else FOLLOW_UP
-        parts.append('<details><summary>跟进记录 · <span>'+stages[0]+'</span></summary>'
+        parts.append('<details><summary>跟进记录 · <span>'+stages[0]+'</span><small></small></summary>'
                      '<label>跟进状态<select class="stage"'+(' disabled' if locked else '')+'>')
         parts.extend('<option>'+stage+'</option>' for stage in stages)
-        parts.append('</select></label><label>下一步备注<textarea class="notes" rows="2" maxlength="1200" '
+        parts.append('</select></label><label>下次跟进<input class="due" type="date"'+(' disabled' if locked else '')+'></label>'
+                     '<label>下一步备注<textarea class="notes" rows="2" maxlength="1200" '
                      'placeholder="仅记业务事项，请勿填写私人联系方式"></textarea></label></details></section></article>')
     return ''.join(parts)+TAIL
 
@@ -850,6 +1111,9 @@ def run(payload, out):
         row.update(draft(spec,row))
     counts = {k:sum(row['status']==k for row in rows) for k in STATUS}
     counts.update(input=total,total=len(rows),duplicates=total-len(rows),
+                  browser=sum(r['method']=='browser' for r in rows),reader=sum(r['method']=='reader' for r in rows),
+                  purchasing=sum(channel(r)=='采购或供应商邮箱' for r in rows),
+                  supplierForms=sum(channel(r)=='新供应商表单' for r in rows),
                   addresses=sum(len(r['emails']) for r in rows),drafts=sum(bool(r['subject']) for r in rows))
     checked = dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds').replace('+00:00','Z')
     report = dict(**spec,checkedAt=checked,counts=counts,companies=rows,sent=False)

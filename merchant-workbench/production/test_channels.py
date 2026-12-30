@@ -1,14 +1,15 @@
 """Offline checks for copy, source attribution and empty metric cells."""
 import csv
+import json
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
 if __package__:
-    from .channels import write
+    from .channels import revision_calendar, write
 else:
-    from channels import write
+    from channels import revision_calendar, write
 
 
 class ChannelsTest(unittest.TestCase):
@@ -34,6 +35,28 @@ class ChannelsTest(unittest.TestCase):
         self.assertIn('未发布',notes)
         self.assertIn('授权',notes)
         return notes,rows
+
+    def test_localized_comments_and_schedule_revisions(self):
+        es = dict(language='es', method='demo', hook='¿Por dónde empezarías?', headline='Un detalle',
+                  subline='Una vista de cerca.', cta='¿Qué opinas?')
+        notes, rows = self.output(campaign=es)
+        self.assertIn('西班牙语发布草稿', notes)
+        for row in rows[1:3]:
+            self.assertTrue(row['首条评论'].startswith('¿'))
+            self.assertIn(row['首条评论'], notes)
+        calendar = revision_calendar(self.out/'7days.csv','tiktok',hook='¿Otra vista?')
+        (self.out/'campaign.json').write_text(json.dumps(es),encoding='utf8')
+        notes, rows = self.output(calendar=calendar)
+        self.assertIn('西班牙语发布草稿', notes)
+        self.assertEqual(rows[1]['标题或封面短句'], '¿Otra vista?')
+        calendar[1][2][11] = 'Mein eigener Kommentar'
+        de = dict(language='de', method='demo', hook='Was denkst du?', headline='Im Detail',
+                  subline='Ein kurzer Blick.', cta='Was fehlt dir?')
+        notes, rows = self.output(campaign=de,calendar=calendar)
+        self.assertIn('德语发布草稿', notes)
+        self.assertIn('Welches Detail', rows[1]['首条评论'])
+        self.assertEqual(rows[2]['首条评论'], 'Mein eigener Kommentar')
+        self.assertNotIn('¿',notes)
 
     def test_headphones(self):
         notes,rows = self.output()

@@ -1,3 +1,4 @@
+import {encodeScene,clipWindow} from './sceneClip.js'
 // Only material explicitly selected here is included. No paths, EXIF, audio, or browser storage.
 const MB = 1024*1024
 const docTypes = {pdf:'application/pdf',txt:'text/plain',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}
@@ -5,6 +6,7 @@ const imgTypes = {jpg:'image/jpeg', jpeg:'image/jpeg', png:'image/png', webp:'im
 export const accept = '.jpg,.jpeg,.webp,.png,.mp4,.mov,.webm,.txt,.pdf,.docx,.zip'
 export const roleNames = {product:'商品图',detail:'细节图',scene:'场景图'}
 const videoTypes = ['mp4','mov','webm']
+const clips={mp4:'video/mp4',webm:'video/webm'}
 const enc = new TextEncoder()
 const dec = new TextDecoder()
 const ext = name => name.toLowerCase().split('.').pop()
@@ -37,14 +39,16 @@ function when(el,success,start) {
     start()
   })
 }
-async function thumbnail(file, isMovie, pos) {
+async function thumbnail(file, isMovie, pos, portion, progress) {
   const media = document.createElement(isMovie?'video':'img')
   const url=URL.createObjectURL(file)
   try {
     if(isMovie){media.muted=true;media.playsInline=true;media.preload='auto'}
     await when(media,isMovie?'onloadeddata':'onload',()=>{media.src=url})
+    if(isMovie&&media.duration===Infinity)await when(media,'onseeked',()=>{media.currentTime=1e8})
     if(isMovie && Number.isFinite(media.duration)&&media.duration>0.2){
-      await when(media,'onseeked',()=>{media.currentTime=Math.max(.001,Math.min(media.duration-.05,pos*media.duration))})
+      const {start,length}=clipWindow(media.duration,portion)
+      await when(media,'onseeked',()=>{media.currentTime=Math.max(.001,Math.min(media.duration-.05,start+length*pos))})
     }
     const width=isMovie?media.videoWidth:media.naturalWidth,height=isMovie?media.videoHeight:media.naturalHeight
     if(Math.min(width,height)<240)fail('图片或视频短边不足 240 像素，请使用清晰原图。')
@@ -64,9 +68,15 @@ async function thumbnail(file, isMovie, pos) {
         dataURL=canvas.toDataURL('image/jpeg',.92-i*.065)
       }
       if(dataURL.length>64 && dataURL.length<530000){
-        return {dataURL, width:canvas.width,height:canvas.height, match:format,
+        let motion=null
+        const seconds=isMovie?media.currentTime.toFixed(1):null
+        if(isMovie){
+          const {blob,...window}=await encodeScene(media,portion,progress)
+          motion={...window,url:asURL(new Uint8Array(await blob.arrayBuffer()),blob.type),size:blob.size,suffix:blob.type==='video/mp4'?'mp4':'webm'}
+        }
+        return {dataURL, motion, width:canvas.width,height:canvas.height, match:format,
           suffix:dataURL.includes('image/webp;')?'webp':dataURL.includes('image/png;')?'png':'jpg',
-          seconds:isMovie?media.currentTime.toFixed(1):null}
+          seconds}
       }
     }
     fail('无法压到合适的发送大小，请更换清晰、裁切后的商品图。')
@@ -75,7 +85,7 @@ async function thumbnail(file, isMovie, pos) {
     URL.revokeObjectURL(url)
   }
 }
-export async function readAsset(file,pos=.38){
+export async function readAsset(file,pos=.38,portion=0,progress){
   const {kind,suffix}=checkFile(file)
   if(kind==='doc'){
     const bytes = new Uint8Array(await file.arrayBuffer())
@@ -84,30 +94,32 @@ export async function readAsset(file,pos=.38){
     if(suffix==='txt' && bytes.includes(0))fail('请将文本另存为 UTF-8。')
     return {kind,suffix,name:file.name,dataURL:asURL(bytes,docTypes[suffix]),size:file.size}
   }
-  const shot=await thumbnail(file,kind==='video',pos)
+  const shot=await thumbnail(file,kind==='video',pos,portion,progress)
   return {kind,name:file.name,role:kind==='video'?'scene':/detail|close|细节|特写/i.test(file.name)?'detail':/scene|场景/i.test(file.name)?'scene':'product',
-    ...shot,file:kind==='video'?file:null,pos,size:dataBytes(shot.dataURL).length}
+    ...shot,file:kind==='video'?file:null,pos,size:shot.motion?.size||dataBytes(shot.dataURL).length}
 }
 export function addAsset(rows,asset){
-  if(rows.some(x=>x.dataURL===asset.dataURL))fail('已添加相同内容。')
+  if(rows.some(x=>(x.motion?.url||x.dataURL)===(asset.motion?.url||asset.dataURL)))fail('已添加相同内容。')
   const docs=rows.filter(x=>x.kind==='doc').length
-  if(asset.kind==='doc'?docs>=3:rows.length-docs>=8)fail('每款商品最多 8 张图片或视频选帧、3 份资料。')
+  if(asset.kind==='doc'?docs>=3:rows.length-docs>=8)fail('每款商品最多 8 份图片或视频、3 份资料。')
   if(asset.kind==='video'&&rows.filter(x=>x.kind==='video').length>=3)fail('每款商品最多选 3 个视频。')
   if(rows.reduce((n,x)=>n+x.size,asset.size)>18*MB)fail('本次资料超过 18 MB，请拆分规格文件。')
   const result=[...rows,asset]
   return result.sort((a,b)=>Number(a.kind==='doc')-Number(b.kind==='doc'))
 }
-export function filesFor(rows) {
+export function filesFor(rows,includeMotion=false) {
   const primary=rows.findIndex(row=>row.kind!=='doc'&&row.role==='product')
   const ordered=primary>0?[rows[primary],...rows.slice(0,primary),...rows.slice(primary+1)]:rows
-  return ordered.map((row,i)=>({
+  return ordered.map((row,i)=>includeMotion&&row.kind==='video'&&row.motion?{
+    name:'video-'+(i+1)+'.'+row.motion.suffix,role:'scene',frame:false,...(row.simulation?{simulation:true}:{}),dataURL:row.motion.url
+  }:({
     name:(row.kind==='doc'?'spec':'image')+'-'+(i+1)+'.'+row.suffix,
     role:row.kind==='doc'?'spec':row.role,
     frame:row.kind==='video'||row.frame===true,
     dataURL:row.dataURL,
   }))
 }
-export const manifestFor=rows=>filesFor(rows).map(({dataURL,...description})=>description)
+export const manifestFor=(rows,includeMotion=false)=>filesFor(rows,includeMotion).map(({dataURL,...description})=>description)
 const crcTable=Uint32Array.from({length:256},(_,i)=>{let v=i;for(let k=0;k<8;k++)v=(v&1)?0xedb88320^(v>>>1):v>>>1;return v})
 function crc32(bytes){let v=-1;for(const n of bytes)v=crcTable[(v^n)&255]^(v>>>8);return (v^-1)>>>0}
 function chunk(size,fields){
@@ -116,14 +128,16 @@ function chunk(size,fields){
   return bytes
 }
 // We write a small ZIP with stored entries. This is also a ready-to-use --assets folder.
-export function makeKit({product,market,pitch='',brandName='',specs='',rows}){
-  const materials=filesFor(rows)
-  const profile={version:1,product,market,pitch,brandName,specs,materials:manifestFor(rows)}
+export function makeKit({product,market,pitch='',brandName='',specs='',rows},includeMotion=true){
+  const materials=filesFor(rows,includeMotion)
+  const profile={version:1,product,market,pitch,brandName,specs,materials:manifestFor(rows,includeMotion)}
   const files=[['product.json',enc.encode(JSON.stringify(profile,null,2))]]
-  const images=materials.filter(x=>x.role!=='spec').map(({name,role})=>({file:name,role}))
-  if(images.length){
+  const items=materials.filter(x=>x.role!=='spec').map(({name,role})=>({file:name,role}))
+  const videos=items.filter(x=>x.file.startsWith('video-'))
+  const images=items.filter(x=>!x.file.startsWith('video-'))
+  if(items.length){
     const name=/^https:/i.test(product)||!product.trim()?'Product':product.trim().slice(0,120)
-    files.push(['assets.json',enc.encode(JSON.stringify({name,images},null,2))])
+    files.push(['assets.json',enc.encode(JSON.stringify({name,images,...(videos.length?{videos}:{}),...(materials.some(f=>f.simulation)?{simulation:true}:{})},null,2))])
   }
   for(const file of materials)files.push([file.name,dataBytes(file.dataURL)])
   let offset=0,centralSize=0
@@ -149,7 +163,7 @@ export async function unpackKit(blob) {
     if(dict.size>=13||word(off+6)!==2048||word(off+8)||word(off+28)||dword(off+22)!==size||end+size>buf.byteLength||len>32)bad()
     const name=dec.decode(new Uint8Array(buf,off+30,len))
     const raw=new Uint8Array(buf,end,size)
-    if(!/^(?:(?:product|assets)\.json|(?:spec|image)-\d+\.(?:jpg|webp|png|pdf|txt|docx))$/.test(name)||dict.has(name)||crc32(raw)!==dword(off+14))bad()
+    if(!/^(?:(?:product|assets)\.json|(?:spec|image)-\d+\.(?:jpg|webp|png|pdf|txt|docx)|video-\d+\.(?:mp4|webm))$/.test(name)||dict.has(name)||crc32(raw)!==dword(off+14))bad()
     headers.push(off)
     dict.set(name,raw);off=end+size
   }
@@ -174,21 +188,28 @@ export async function unpackKit(blob) {
   const files=p.materials.map((entry,i)=>{
     if(!entry||typeof entry.name!=='string')bad()
     const {name,role,frame=false}=entry
-    if(typeof frame!=='boolean'||(role==='spec'&&frame)||!name.startsWith((role==='spec'?'spec-':'image-')+(i+1)+'.'))bad()
-    if(!dict.has(name)||seen.has(name)||!(role==='spec'?name.startsWith('spec-'):name.startsWith('image-')&&Object.hasOwn(roleNames,role)))bad()
+    const movie=name.startsWith('video-')
+    if(movie&&(role!=='scene'||frame))bad()
+    if('simulation' in entry&&(!movie||typeof entry.simulation!=='boolean'))bad()
+    if(typeof frame!=='boolean'||(role==='spec'&&frame)||!name.startsWith((movie?'video-':role==='spec'?'spec-':'image-')+(i+1)+'.'))bad()
+    if(!dict.has(name)||seen.has(name)||!movie&&!(role==='spec'?name.startsWith('spec-'):name.startsWith('image-')&&Object.hasOwn(roleNames,role)))bad()
     seen.add(name)
-    const type=(role==='spec'?docTypes:imgTypes)[ext(name)]
+    const type=(movie?clips:role==='spec'?docTypes:imgTypes)[ext(name)]
     if(!type)bad()
-    return {name,role,type,frame,bytes:dict.get(name)}
+    return {name,role,type,frame,...(entry.simulation?{simulation:true}:{}),bytes:dict.get(name)}
   })
   const visuals=files.filter(f=>f.role!=='spec')
   if(dict.has('assets.json')!==!!visuals.length||dict.size!==files.length+1+Number(!!visuals.length))bad()
   if(visuals.length){
-    let images
+    let manifest
     if(dict.get('assets.json').length>32000)bad()
-    try{images=JSON.parse(dec.decode(dict.get('assets.json'))).images}catch{bad()}
-    if(!Array.isArray(images)||images.length!==visuals.length||
-      images.some((img,i)=>img?.file!==visuals[i].name||img.role!==visuals[i].role))bad()
+    try{manifest=JSON.parse(dec.decode(dict.get('assets.json')))}catch{bad()}
+    if(!!manifest?.simulation!==files.some(f=>f.simulation))bad()
+    for(const key of ['images','videos']){
+      const list=manifest?.[key]??[], expected=visuals.filter(x=>x.name.startsWith(key==='videos'?'video-':'image-'))
+      if(!Array.isArray(list)||list.length!==expected.length||(key==='videos'&&list.length>3)||
+        list.some((item,i)=>item?.file!==expected[i].name||item.role!==expected[i].role))bad()
+    }
   }
   return {product:p.product,market:p.market,brandName:p.brandName,pitch:p.pitch,specs:p.specs,files}
 }
