@@ -33,6 +33,17 @@ def _text(value, key, size):
     return ' '.join(value.split())
 
 
+def _image_label(value, entry):
+    # Display-only English names. Keep them out of alt text, prompts and searches.
+    if (not isinstance(value, str) or not 2 <= len(value) <= 32
+            or not re.fullmatch(r'[A-Za-z]+(?:[ -][A-Za-z]+)*', value)
+            or re.search(r'\b(?:https?|www|ftp|javascript|scripts?|prompts?|instructions?|commands?|system|'
+                         r'ignore|override|disregard|forget|bypass|reveal|execute|run|open|click|visit|'
+                         r'download|upload|send|delete|install|curl|wget|sudo|bash|powershell|buy now)\b', value, re.I)):
+        raise ValueError(entry+' 的 label 请填写 2–32 字符英文短名，仅用英文字母、词间空格或连字符，不含链接、指令或标记。')
+    return value
+
+
 def load(path):
     """Use only explicit sibling files. Do not search, follow links or accept URLs."""
     path = Path(path).expanduser()
@@ -57,10 +68,14 @@ def load(path):
         entries = raw.get(key, [])
         if not isinstance(entries, list) or len(entries) > limit:
             raise ValueError(f'{key} 应为列表，最多 {limit} 项。')
+        fields = {'file', 'role', 'label'} if key == 'images' else {'file', 'role'}
         for i, item in enumerate(entries, 1):
             label = f'{key} 第 {i} 项'
-            if not isinstance(item, dict) or item.keys() - {'file', 'role'}:
-                raise ValueError(label+' 只填写 file 和 role。')
+            if not isinstance(item, dict) or item.keys() - fields:
+                message = ' 只填写 file、role 和可选 label。' if key == 'images' else ' 只填写 file 和 role，不支持 label。'
+                raise ValueError(label+message)
+            if 'label' in item:
+                result.setdefault('imageLabels', {})[i] = _image_label(item['label'], label)
             role = item.get('role', default)
             if role not in ROLES:
                 raise ValueError(label+' 的 role 请选择 product、detail 或 scene。')
@@ -147,6 +162,8 @@ def prepare(spec, folder, ff):
                                          view=catalog.view_of(role, alt), width=w, height=h,
                                          sha256=digest, source='video-frame' if video else 'image',
                                          sourceIndex=i))
+                        if not video and i in spec.get('imageLabels', {}):
+                            rows[-1]['displayLabel'] = spec['imageLabels'][i]
                 except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
                     reason = str(exc) if isinstance(exc, ValueError) else '无法读取或处理超时。'
                     raise ValueError(label+' 处理失败。'+reason) from exc

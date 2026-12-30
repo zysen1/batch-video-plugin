@@ -175,15 +175,21 @@ def _campaign_plan(data,main,products,close,scenes,worn,kind,model,yt):
     method=data['method']
     lived=campaign_photos(data,scenes+worn if yt else (scenes+worn)[::-1])
     close=campaign_photos(data,close)
+    unnamed=0
     shots=[]
     used=set()
-    def photo(options,n,headline='',*,required=False,macro=False,closing=False):
+    def photo(options,n,headline='',*,required=False,macro=False,closing=False,alternate=False):
+        nonlocal unnamed
         item=next((o for o in options if o['file'] not in used),None)
         if item is None:
             if not required:
                 return
             item=main
         title,caption=feature(item,kind)
+        if item.get('role')=='detail' and item.get('displayLabel'):
+            title,caption=clean(item['displayLabel'],32),''
+        elif alternate and item.get('role')!='detail':
+            title='Another angle'
         if not title:
             for pattern,label_ in ((r'nozzle','The nozzle'),(r'intake grille','The air intake'),
                                    (r'low mode','Low angle'),(r'load hook','The load hook'),
@@ -191,6 +197,9 @@ def _campaign_plan(data,main,products,close,scenes,worn,kind,model,yt):
                 if re.search(r'\b'+pattern+r'\b',clean(item.get('alt'),350),re.I):
                     title=label_
                     break
+        if not headline and not title and item.get('role')=='detail':
+            unnamed+=1
+            title=f'Detail {unnamed:02d}'
         if closing or item in lived:
             caption=''
         zoom=1.4 if macro and item==main and not wide_subject(item) else 1
@@ -200,7 +209,7 @@ def _campaign_plan(data,main,products,close,scenes,worn,kind,model,yt):
         if model:
             shots.append((None,48,'In motion','3D STUDY',1))
         else:
-            photo(products+close+lived,38 if yt else 30,'Another angle')
+            photo(products+close+lived,38 if yt else 30,alternate=True)
     start={'demo':[main], 'scene':lived+[main],
            'problem':campaign_photos(data,close+lived)+[main]}.get(method,[])
     photo(start,64 if yt else 50,data['hook'],required=True)

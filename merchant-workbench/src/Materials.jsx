@@ -20,7 +20,7 @@ export default function Materials({form,edit,api,hosted,Dialog,notify,working,wa
   const input=useRef(),mutex=useRef(false),{rows}=form
   const visuals=rows.filter(x=>x.kind!=='doc')
   const size=rows.reduce((v,r)=>v+r.size,0)
-  const enclosed=!!(form.product.trim()||rows.length||form.pitch||form.specs||form.brandName||form.sites||form.audience||form.buyer)
+  const enclosed=!!(form.product.trim()||rows.length||form.pitch||form.specs||form.brandName||form.sites||form.postLinks||form.audience||form.buyer)
   async function run(op){
     if(disabled||mutex.current)return
     mutex.current=true;wait(true);error('')
@@ -34,7 +34,7 @@ export default function Materials({form,edit,api,hosted,Dialog,notify,working,wa
       const row=await readAsset(new File([f.bytes],f.name,{type:f.type}))
       selected=addAsset(selected,{...row,role:f.role,frame:f.frame})
     }
-    const update={...data,rows:selected,sites:'',listOpen:false,audience:'',buyer:'',includeLeads:false}
+    const update={...data,rows:selected,sites:'',postLinks:'',listOpen:false,audience:'',buyer:'',includeLeads:false}
     if(enclosed)stage(update)
     else {edit(update);notify('已载入商品资料。')}
   }
@@ -122,7 +122,7 @@ export default function Materials({form,edit,api,hosted,Dialog,notify,working,wa
         <button type="button" className="text red" disabled={working} onClick={()=>{remove(inspect);close()}}>移除这份素材</button>
       </Dialog>}
     {staged&&<Dialog title="载入商品资料包" onClose={()=>stage(null)}>
-      <p>将替换当前商品和附件，并清空之前的客户名单。要导入「{staged.product||'未命名商品'}」的 {staged.rows.length} 份素材吗？</p>
+      <p>将替换当前商品和附件，并清空之前的参考原帖与客户名单。要导入「{staged.product||'未命名商品'}」的 {staged.rows.length} 份素材吗？</p>
       <div className="actions"><button type="button" className="secondary" onClick={()=>stage(null)}>取消</button>
       <button type="button" className="primaryAction" onClick={()=>{edit(staged);stage(null)}}>载入资料包</button></div></Dialog>}
   </section>

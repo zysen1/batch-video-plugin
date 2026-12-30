@@ -172,3 +172,30 @@ dialog::backdrop{background:#10281e57;backdrop-filter:blur(2px)}
   .hosted .emptyDrop{min-height:112px}
 }
 @media(max-height:490px){.hosted dialog{max-height:80dvh}}
+
+.postHead{display:flex;align-items:center;gap:12px}
+.postLink{gap:2px;font-size:12px}
+.postLink svg{width:13px;height:13px}
+.postLink[aria-expanded="true"] svg{transform:rotate(180deg)}
+.postInput,.networks .warn{margin-top:10px}
+.postInput .between{margin-top:5px;align-items:flex-start;gap:6px}
+.postInput button{flex:none}
+@media(max-width:380px){.postHead{gap:6px}.networks>.between{flex-wrap:wrap}}
+
+/* Keep the controls above the desktop composer when reference links are open. */
+@media(min-width:821px) and (max-height:860px){
+  .hosted .taskPane:has(.postInput){gap:10px}
+  .hosted .taskPane:has(.postInput) .frame{display:none}
+  .hosted .taskPane:has(.postInput) .frames{grid-template-columns:repeat(3,1fr);gap:6px;margin-top:5px}
+  .hosted .taskPane:has(.postInput) .frames small{margin:0;border-radius:6px;background:#f1f7f4;padding:4px 0}
+  .hosted .postInput textarea{min-height:52px;height:56px}
+}
+.leadSummary{display:flex;gap:8px;align-items:center;background:#f1f7f4;border-radius:9px;color:#346457;font-size:13px;padding:10px 12px}
+.hosted .taskPane :is(textarea,input,button,select){scroll-margin-bottom:160px}
+@media(min-width:821px) and (max-height:770px){
+  .hosted .taskPane:has(.leadSummary) textarea{min-height:64px;height:84px}
+  .hosted .taskPane:has(.leadSummary) .leadSummary{display:none}
+  .hosted .leadList{gap:8px;padding:10px 14px}
+  .hosted .leadList>div{gap:8px}
+  .hosted .leadList p{margin-top:0}
+}

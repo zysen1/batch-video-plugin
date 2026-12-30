@@ -71,7 +71,7 @@ test('campaign runs the case-study step before rendering and requires support fo
     method: 'auto',
   })
   for (const item of [
-    'spotdesk-product-studio-521',
+    'spotdesk-product-studio-524',
     '来源、日期和互动数',
     '无证据不能标热门',
     '测试方向',
@@ -165,7 +165,7 @@ test('lead search and supplied companies are mutually exclusive, with public bus
     指定官网: ['https://north.example.org/', 'https://west.example.org/'],
   })
   for (const item of [
-    'spotdesk-acquisition-521',
+    'spotdesk-acquisition-524',
     '全部指定官网',
     '不额外找站',
     '--prospects --input',
@@ -240,4 +240,17 @@ test('5.1 covers six sources, two distinct video layouts and editable copy with 
   assert.match(both,/--prospects/)
   assert.doesNotMatch(both,/do-not-use/)
   assert.equal(data(all).同步客户开发,undefined)
+})
+
+test('uploaded product uses a short display name and checks captions. Contact search respects explicit sites', () => {
+  const run=reachBrief({...campaign,product:'暴力风扇',materials:[{name:'image-1.webp',role:'product'}],includeLeads:true})
+  for(const phrase of ['最多 42 个字符','完整单词','断词或遮挡','垂直分销商','售后和订阅表单不能当采购入口']) assert.ok(run.includes(phrase))
+  assert.match(reachBrief(leads),/垂直分销商/)
+  assert.doesNotMatch(reachBrief({...leads,sites:'shop.example.org'}), /垂直分销商/)
+})
+
+test('seller images need distinct factual labels and search terms do not substantiate specifications', () => {
+  const msg=reachBrief({...campaign,product:'暴力风扇',materials:[{name:'image-1.webp',role:'product'},{name:'image-2.webp',role:'detail'}]})
+  for(const phrase of ['检索词只用于找案例','不能从未看到电线','detail 图片加 label','按图对应']) assert.ok(msg.includes(phrase))
+  assert.ok(reachBrief(leads).includes('避免重复发问'))
 })

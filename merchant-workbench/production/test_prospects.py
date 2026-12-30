@@ -162,6 +162,75 @@ class ProspectsTest(unittest.TestCase):
                 parser.extract(HOME+('contact' if kind else 'vendor-application'),{'www.example.org'})
                 self.assertEqual((parser.application or {}).get('kind'),kind)
 
+    def test_explicit_supplier_links_do_not_create_a_mailbox_or_request(self):
+        for path,label in [('CustomerService/ProspectiveSupplier','Prospective Suppliers'),
+                           ('become_vendor','Become A Supplier'),
+                           ('find/HelpCenter/becomeVendor.jsp','Become a B&H Vendor'),
+                           ('new','New Vendor Form')]:
+            with self.subTest(path=path),patch.object(p,'request',side_effect=self.respond):
+                self.calls.clear()
+                self.net[HOME]=(200,f'<a href="/{path}">{label}</a>')
+                row=p.scan(COMPANY)
+                self.assertEqual(self.calls,[ROBOTS,HOME])
+                self.assertEqual(row['application'],dict(kind='supplier',source=HOME,url=HOME+path,label=label))
+                self.assertEqual((row['status'],row['email'],row['forms']),('none','',[]))
+                self.assertIn('不代表接受邮件',row['nextStep'])
+
+    def test_public_supplier_headings_and_form_are_separate_evidence(self):
+        for path,markup,label,email,has_form in [
+                ('CustomerService/ProspectiveSupplier','<title>Prospective Supplier</title>',
+                 'Prospective Supplier','',False),
+                ('become_vendor','<h1>Become A Supplier</h1> suppliers@example.org',
+                 'Become A Supplier','suppliers@example.org',False),
+                ('new','<h3>New <b>Vendor</b> Form</h3><form><input type=email><textarea></textarea></form>',
+                 'New Vendor Form','',True),
+                ('new','<h3>New Vendor Form</h3>','', '',False),
+                ('new','<h3 hidden>New Vendor Form</h3>'+FORM,'','',True),
+                ('new','<h1>Dealer application</h1><h3>New Vendor Form</h3>'+FORM,'','',True),
+                ('become_vendor','<h1>General inquiries</h1>','','',False),
+                ('CustomerService/ProspectiveSupplier','<title>Contact us</title>','','',False)]:
+            with self.subTest(path=path,markup=markup),patch.object(p,'request',side_effect=self.respond):
+                url=HOME+path
+                self.net[url]=(200,markup)
+                row=p.scan(dict(COMPANY,url=url))
+                if label:
+                    self.assertEqual(row['application'],dict(kind='supplier',source=url,url=url,label=label))
+                else:
+                    self.assertNotEqual((row['application'] or {}).get('kind'),'supplier')
+                self.assertEqual(row['email'],email)
+                self.assertEqual(row['forms'],[url] if has_form else [])
+        self.assertEqual(p.priority('/CustomerService/ProspectiveSupplier'),0)
+
+    def test_supplier_entry_rejects_closed_existing_support_and_dealer_channels(self):
+        for label,path in [('Prospective Suppliers – applications suspended','/new'),
+                           ('New Vendor Form for existing vendors only','/new'),
+                           ('Prospective Supplier','/CurrentVendorsOnly'),
+                           ('New Vendor Form','/AfterSales'),
+                           ('New Vendor Form','/warranty-claims'),
+                           ('Vendor Application','/SupplierSupport'),
+                           ('Prospective Supplier','/DealerApplication'),
+                           ('Become a Distributor','/become_vendor'),
+                           ('Become a vendor or reseller','/new'),
+                           ('New Vendor Form','/new-vendor-login')]:
+            with self.subTest(label=label,path=path):
+                self.assertIsNone(p.application_kind(label,path))
+        self.net[HOME]=(200,'<h1>Prospective Suppliers</h1><p>We are not currently accepting new vendors.</p>'
+                            '<p>sales@example.org</p>'+FORM)
+        report=self.collect()
+        row=report['companies'][0]
+        self.assertEqual((row['status'],row['application'],row['email'],row['forms'],row['subject']),
+                         ('restricted',None,'',[],''))
+        self.assertFalse(report['sent'])
+
+    def test_supplier_heading_does_not_override_a_restricted_form_notice(self):
+        for notice in ['This form is for existing vendors only.', 'For after-sales service only.',
+                       'Applications are currently closed.', 'This form is for dealers only.']:
+            with self.subTest(notice=notice),patch.object(p,'request',side_effect=self.respond):
+                self.net[HOME]=(200,'<h1>New Vendor Form</h1><p>'+notice+'</p>'+FORM+'sales@example.org')
+                row=p.scan(COMPANY)
+                self.assertEqual((row['application'],row['email'],row['forms']),(None,'',[]))
+                self.assertIn('先不联系',row['nextStep'])
+
     def test_dealer_applications_are_not_supplier_invitations(self):
         self.net[HOME]=(200,'''<p>sales@example.org</p><a href="/join">Dealer application</a>
           <a hidden href="/other">Supplier registration</a>
@@ -352,6 +421,32 @@ class ProspectsTest(unittest.TestCase):
         self.assertIn(COMPANY['opening'],original['body'])
         self.assertNotIn(COMPANY['reason'],original['body'])
         self.assertNotIn('https',p.draft(payload(url=''),row)['body'])
+
+    def test_english_subjects_preserve_complete_names_and_do_not_repeat_for(self):
+        name='Car Supplies Warehouse'
+        product='Handheld Turbo Jet Air Duster Concept for keyboard, electronics and car-vent cleaning'
+        for market in ('US','GB'):
+            for entry in (None,{'kind':'supplier'}):
+                with self.subTest(market=market,entry=entry):
+                    row=dict(COMPANY,status='none',name=name,application=entry)
+                    draft=p.draft(payload(product=product,brand='',market=market),row)
+                    self.assertEqual(draft['subject'],'Handheld Turbo Jet Air Duster Concept for '+name)
+                    self.assertIn(product,draft['body'])
+                    self.assertNotRegex(draft['subject'],r'(?i)\b(?:sample|order|free|guaranteed)\b')
+        short=p.draft(payload(product='Duster for keyboards',brand=''),dict(COMPANY,status='form'))
+        self.assertEqual(short['subject'],'North Ridge – Duster for keyboards')
+
+    def test_long_indivisible_names_are_not_cut_mid_word(self):
+        for name,product,expected in [('North Ridge','X'*160,'North Ridge'),
+                                      ('Y'*150,'Micro Tripod','Micro Tripod'),
+                                      ('Y'*150,'X'*160,'Product inquiry')]:
+            with self.subTest(name=name,product=product):
+                result=p.draft(payload(product=product,brand='Z'*100),dict(COMPANY,status='none',name=name))
+                self.assertLessEqual(len(result['subject']),64)
+                self.assertIn(expected,result['subject'])
+                self.assertNotRegex(result['subject'],r'X|Y|Z|\.\.\.|…')
+                self.assertIn(name,result['body'])
+                self.assertIn(product,result['body'])
 
     def test_output_escaping_and_no_send_actions(self):
         x='</textarea><script>doBad()</script>'

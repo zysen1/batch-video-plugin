@@ -146,13 +146,24 @@ def _bar(x, y, w, h, ink):
     return reels.line(0, 1, rf'\pos({x},{y})\p1' + reels.color(ink), reels.rect(w, h), 1)
 
 
+def _display_title(value):
+    # Do not leave a partial word at the right edge of the product name.
+    full = reels.clean(channels._public(value), 256).upper()
+    if len(full) <= 55:
+        return full
+    if full[55] == ' ':
+        return full[:55].strip()
+    prefix, space, _ = full[:55].rpartition(' ')
+    return prefix.rstrip() if space else full[:54] + '…'
+
+
 def _lettering(data, product, tall, paper):
     ink, accent = PALETTE[data['method']]
     text = 'F9FAF6' if tall else ('FFFFFF' if sum(bytes.fromhex(paper)) < 385 else ink)
     highlight = accent if tall else text
     y = 1136 if tall else 60
     height = 1920 if tall else 1350
-    title = reels.clean(channels._public(product.get('name')), 55).upper()
+    title = _display_title(product.get('name'))
     sub = _bar(72, y+15, 56, 5, highlight)
     size = min(32, int(825 / max(1,reels.units(title))))
     sub += _copyline(title, 158, y, size, highlight, weight=True, tracking=1)

@@ -33,6 +33,13 @@ def table(folder):
 
 
 class CreativeTest(unittest.TestCase):
+    def test_long_poster_name_never_ends_in_part_of_a_word(self):
+        short = 'Handheld Turbo Jet Fan Air Duster Concept Model'
+        self.assertEqual(creatives._display_title(short+' Graphite Orange'), short.upper())
+        self.assertEqual(creatives._display_title('x'*55+' model'),'X'*55)
+        self.assertEqual(creatives._display_title('z'*57),'Z'*54+'…')
+        self.assertEqual(creatives._display_title('Short name'),'SHORT NAME')
+
     def setUp(self):
         tmp=TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

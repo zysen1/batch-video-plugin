@@ -69,13 +69,17 @@ TARGETS = [
 ]
 REFUSAL = re.compile(r'\b(?:no (?:sales |commercial |marketing )?(?:solicitation|solicitations|pitches)|'
                      r'(?:do not|don.t) (?:send (?:us )?unsolicited|contact us (?:for|with) (?:sales|marketing))|'
+                     r'(?:do not|don.t|not|no longer) (?:currently )?(?:accept|accepting|seeking) '
+                     r'(?:any )?(?:new (?:suppliers?|vendors?)|(?:supplier|vendor) (?:applications|proposals))|'
                      r'we do not accept unsolicited|keine (?:werbung|werbemails|werbe-e-mails))\b|'
                      r'営業(?:目的|メール|でのお問い合わせ).{0,24}(?:お断り|禁止|ご遠慮)|谢绝推销|拒绝营销', re.I)
 WALL = re.compile(r'captcha challenge|access denied|checking your browser|verify (?:that )?you are human|'
                   r'(?:sign|log) in to (?:view|access|continue)|请先登录|登录后查看|アクセスが拒否', re.I)
 ENTRY_KIND = {'supplier':'新供应商申请','dealer':'经销商招募'}
-ENTRY_BLOCKED = re.compile(r'\b(?:closed|paused|not|no|existing|login|sign in|log in|portal login|faq|terms|'
-                           r'guide|examples?|sample|privacy|refund|warranty|directory|locator)\b|'
+ENTRY_BLOCKED = re.compile(r'\b(?:closed|paused|suspended|unavailable|rejected|on hold|not|no|existing|current|'
+                           r'registered|login|sign in|log in|'
+                           r'portal login|faq|terms|support|returns?|after sales|aftersales|repairs?|claims?|'
+                           r'guide|examples?|sample|privacy|refunds?|warranty|directory|locator)\b|'
                            r'暂停|停止|已结束|登录|ログイン|受付終了|nicht|geschlossen', re.I)
 ENTRY_ROLES = {'supplier':r'(?:supplier|vendor)', 'dealer':r'(?:dealer|reseller|distributor|stockist)'}
 ENTRY_PATTERNS = {
@@ -83,6 +87,16 @@ ENTRY_PATTERNS = {
                     +role+r'|(?:new )?'+role+r' (?:applications?|registration|sign up|signup|onboarding))\b',re.I)
     for key,role in ENTRY_ROLES.items()
 }
+SUPPLIER_FORM = re.compile(r'\b(?:new|prospective) (?:supplier|vendor) (?:application )?form\b', re.I)
+SUPPLIER_ENTRY = re.compile(
+    r'\bprospective (?:suppliers?|vendors?)\b|'
+    # Some companies include their own brand in "Become a B&H Vendor".
+    r'\bbecome (?:a|an) (?:(?-i:[A-Z0-9][\w&.\x27]*) ){1,3}(?:supplier|vendor)\b', re.I)
+CHANNEL_LIMIT = re.compile(
+    r'\b(?:(?:existing|current|registered) (?:vendors?|suppliers?) only|'
+    r'(?:after[- ]sales(?: service)?|customer support|warranty claims?) only|'
+    r'(?:form|application) (?:is )?for (?:dealers?|resellers?) only|'
+    r'(?:applications?|submissions?) (?:are |is )?(?:currently )?(?:closed|paused|suspended|on hold))\b',re.I)
 LOCAL_ENTRY = {
     'supplier': re.compile(r'供应商(?:申请|入驻|招募|注册)|成为供应商|仕入先募集|lieferant werden|lieferantenregistrierung',re.I),
     'dealer': re.compile(r'(?:代理商|经销商)(?:申请|入驻|招募|注册)|成为(?:代理商|经销商)|(?:販売店|代理店)募集|händler werden|händlerantrag',re.I),
@@ -92,11 +106,12 @@ LOCAL_ENTRY = {
 def application_kind(label, path):
     """A URL slug alone never establishes whether this company is seeking inventory."""
     label = re.sub(r'[-_\s]+',' ',label).strip()
-    path = re.sub(r'[-_/\s]+',' ',unquote(path))
+    path = re.sub(r'[-_/\s]+',' ',re.sub(r'(?<=[a-z])(?=[A-Z])',' ',unquote(path)))
     if not label or len(label)>120 or ENTRY_BLOCKED.search(label+' '+path) or '@' in label:
         return None
     for key,pattern in ENTRY_PATTERNS.items():
-        if pattern.search(label) or LOCAL_ENTRY[key].search(label):
+        if (pattern.search(label) or LOCAL_ENTRY[key].search(label)
+                or key=='supplier' and (SUPPLIER_ENTRY.search(label) or SUPPLIER_FORM.search(label))):
             other = 'dealer' if key=='supplier' else 'supplier'
             if (re.search(r'\b'+ENTRY_ROLES[other]+r's?\b',label+' '+path,re.I)
                     or LOCAL_ENTRY[other].search(label+' '+path)):
@@ -309,7 +324,7 @@ class Site:
 
 
 def priority(value):
-    value = re.sub(r'[-_\s]+',' ',value)
+    value = re.sub(r'[-_\s]+',' ',re.sub(r'(?<=[a-z])(?=[A-Z])',' ',value))
     if not SKIP.search(value):
         return next((i for i, target in enumerate(TARGETS) if target.search(value)), None)
 
@@ -336,8 +351,8 @@ class ContactPage(HTMLParser):
         self.stack, self.words, self.links, self.mailto, self.forms = [], [], [], [], []
         self.link = self.form = None
         self.application = None
-        self.heading = self.title = ''
-        self.heading_depth = None
+        self.heading = self.title = self.form_heading = self.subheading = ''
+        self.heading_depth = self.subheading_depth = None
         self.login = False
 
     def handle_starttag(self, tag, attrs):
@@ -355,6 +370,8 @@ class ContactPage(HTMLParser):
             return
         if tag == 'h1' and not self.heading.strip():
             self.heading_depth = len(self.stack)
+        if tag in ('h2','h3','h4') and not self.form_heading:
+            self.subheading, self.subheading_depth = '',len(self.stack)
         if tag in self.BLOCKS:
             self.words.append(' ')
         if tag == 'a' and a.get('href') and len(self.links)<600:
@@ -388,6 +405,11 @@ class ContactPage(HTMLParser):
                 break
         if self.heading_depth and len(self.stack)<self.heading_depth:
             self.heading_depth = None
+        if self.subheading_depth and len(self.stack)<self.subheading_depth:
+            self.subheading_depth = None
+            label = ' '.join(self.subheading.split())
+            if SUPPLIER_FORM.search(label):
+                self.form_heading = label
         if tag == 'a':
             self.link = None
         elif tag == 'form':
@@ -402,6 +424,8 @@ class ContactPage(HTMLParser):
             return
         if self.heading_depth and len(self.heading)<512:
             self.heading += data[:512]
+        if self.subheading_depth and len(self.subheading)<512:
+            self.subheading += data[:512]
         self.words.append(data)
         if self.link and len(self.link[1])<200:
             self.link[1] += ' ' + data[:200]
@@ -416,8 +440,17 @@ class ContactPage(HTMLParser):
         # A contact link may lead to the application itself. Require an explicit
         # heading or document title, and reject conflicting or closed channels.
         page = urlsplit(url)
+        # An apparently valid heading can be followed by a notice that the
+        # channel is closed or serves existing accounts. Do not repurpose it.
+        if CHANNEL_LIMIT.search(text):
+            return {},False,{}
+        message_forms = [f for f in self.forms if f['email'] and f['message']
+                         and not f['password'] and not SKIP.search(f['label'])]
         if not page.query:
-            for label,other in ((self.heading,self.title),(self.title,self.heading)):
+            labels = [(self.heading,self.title),(self.title,self.heading)]
+            if message_forms and self.form_heading:
+                labels.append((self.form_heading,self.heading+' '+self.title))
+            for label,other in labels:
                 label = ' '.join(label.split())
                 kind = application_kind(label,page.path+' '+other)
                 if kind:
@@ -430,10 +463,10 @@ class ContactPage(HTMLParser):
                 role, host = match[1].lower(), match[2].lower()
                 if role in ROLE and host in email_hosts:
                     addresses[role+'@'+host] = ROLE[role]
-        form = any(f['email'] and f['message'] and not f['password'] and not SKIP.search(f['label'])
-                   and (priority(f['label']) is not None or priority(url) is not None
-                        or re.search(r'contact us|お問い合わせ|kontakt|联系我们',text,re.I))
-                   for f in self.forms)
+        form = any(priority(f['label']) is not None or priority(url) is not None
+                   or re.search(r'contact us|お問い合わせ|kontakt|联系我们',text,re.I)
+                   or self.application and self.application['kind']=='supplier'
+                   for f in message_forms)
         candidates = {}
         for href,label,aria in self.links:
             if not href or href.startswith(('#','?')):
@@ -518,7 +551,7 @@ def next_step(row):
     if row['status']=='restricted':
         return '暂停联系，不绕过访问限制。对方拒绝推销时不再跟进。', ''
     if entry and entry['kind']=='supplier':
-        return '优先核对官网的新供应商申请条件，按要求准备产品规格、起订量、样品和交期。',entry['source']
+        return '优先核对官网的新供应商申请条件和指定渠道。入口不代表接受邮件，请勿向无关邮箱投递。',entry['source']
     if row['emails']:
         contact = row['emails'][0]
         step = {'采购':'先核对采购品类，再准备规格、起订量、打样时间和交期。',
@@ -535,6 +568,33 @@ def next_step(row):
     if entry:
         return '官网列有经销商申请入口，该入口不能作为采购依据。'+step,entry['source']
     return step,source
+
+
+def english_subject(name, item, product, supplier):
+    """Keep complete product names and qualifiers. Never clip a word to fit the subject."""
+    limit = 64
+    # Long listings often append a purpose or a list of accessories. Keep the
+    # full description in the body. Split only the product, never a brand name.
+    core = re.split(r'\s+(?:for|with|including|featuring)\s+|\s+[|–—-]\s+|,\s+',product,1,flags=re.I)[0]
+    options = dict.fromkeys((item,item.removesuffix(product)+core,product,core))
+    for title in options:
+        if not title:
+            continue
+        has_for = re.search(r'\bfor\b',title+' '+name,re.I)
+        if supplier and not has_for:
+            subject = f'{title} proposal for {name}'
+            if len(subject)<=limit:
+                return subject
+        subject = f'{name} – {title}' if has_for else f'{title} for {name}'
+        if len(subject)<=limit:
+            return subject
+    # A very long company name or indivisible model number is safer left intact
+    # in the greeting/body than abbreviated into a different name in the subject.
+    inquiry = 'Supplier inquiry' if supplier else 'Product inquiry'
+    for title in (name, *options):
+        if title and len(inquiry)+3+len(title)<=limit:
+            return f'{inquiry} – {title}'
+    return inquiry
 
 
 def draft(spec, row):
@@ -564,14 +624,14 @@ def draft(spec, row):
                  'Falls Sie keine weiteren Nachrichten wünschen, genügt eine kurze Antwort.',
                  'Freundliche Grüße\n'+(brand or '[Name und Unternehmen]')]
     else:
-        subject = f'{item} for {name}'
+        supplier = (row.get('application') or {}).get('kind')=='supplier'
+        subject = english_subject(name,item,product,supplier)
         question = {'销售':'Could you point me to the team that reviews new products?',
                     '合作':'Does your partnerships team handle new supplier enquiries?',
                     '采购':'Would a one-page specification sheet help your team assess the fit?',
                     '批发':'Does your wholesale team review products from new suppliers?'}.get(
                         role, 'Who would be the right person to ask about new supplier proposals?')
-        if (row.get('application') or {}).get('kind')=='supplier':
-            subject = f'{name} vendor application · {item}'
+        if supplier:
             question = 'Before I apply, what product details would help your team review this category?'
         greeting = name if re.search(r'\bteam$',name,re.I) else name+' team'
         lines = [f'Hello {greeting},', start or f'I’m writing to ask whether {item} might fit your '

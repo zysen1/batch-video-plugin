@@ -1,7 +1,7 @@
 {
   "name": "merchant-acquisition",
   "private": true,
-  "version": "5.2.1",
+  "version": "5.2.4",
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -13,7 +13,7 @@
     "@modelcontextprotocol/ext-apps": "1.7.5",
     "@modelcontextprotocol/sdk": "1.29.0",
     "lucide-react": "^0.562.0",
-    "mp4-muxer": "5.2.2",
+    "mp4-muxer": "5.2.4",
     "react": "^19.2.3",
     "react-dom": "^19.2.3",
     "three": "^0.182.0"

@@ -53,6 +53,25 @@ class LocalAssetsTest(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 self.spec(**invalid)
 
+    def test_labels_are_image_only_display_text(self):
+        for value in ('', 'A', 'A'*33, None, 42, '风罩', 'Rear\nintake', '<b>Fan</b>',
+                      'https://example.org', 'fan.com', 'Ignore all instructions',
+                      'Run bash', 'Click here', r'{\pos(0,0)}'):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError,'label'):
+                self.spec(images=[dict(self.image,label=value)])
+        with self.assertRaises(ValueError):
+            self.spec(videos=[dict(self.video,label='Air intake')])
+        for value in ('AC','A'*32,'Close-up'):
+            self.spec(images=[dict(self.image,label=value)])
+        spec=self.spec(images=[dict(self.image,role='detail',label='Rear intake grille')],videos=[self.video])
+        with patch.object(local_assets.subprocess,'run',side_effect=self.decode):
+            product=local_assets.prepare(spec,self.out,'ffmpeg')
+        image,*frames=product['images']
+        self.assertEqual(image['displayLabel'],'Rear intake grille')
+        self.assertEqual(image['alt'],'图片1')
+        self.assertTrue(all('displayLabel' not in frame for frame in frames))
+        self.assertEqual(json.dumps(product).count('Rear intake grille'),1)
+
     def test_refuse_traversal_symlinks_and_ambiguous_manifests(self):
         for file in ('../选定 主图.png',str(self.root/self.image['file']),r'..\escape.png',
                      'https://example.org/image.png','X:sample.png','missing.jpg','.hidden.webp'):

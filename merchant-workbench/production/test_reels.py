@@ -36,6 +36,29 @@ class ReelsTest(unittest.TestCase):
             self.assertNotRegex(str(shots),r'360|EVERY ANGLE|ALL ANGLES')
             self.assertTrue(all(s[1]>=24 for s in shots))
 
+    def test_campaign_details_keep_labels_or_distinct_numbers_in_both_layouts(self):
+        brief=dict(method='demo',hook='Dust in the gaps?',headline='Meet the fan',
+                   subline='Look inside',cta='See the full kit')
+        rear=photo('rear','detail','图片2')
+        nozzle=photo('nozzle','detail','图片3')
+        p=dict(name='Fan',category='other',images=[photo('hero'),rear,nozzle])
+        def titles():
+            vertical=reels.plan(p,False,False,'',campaign=brief)
+            horizontal=reels._wide_plan(p,False,brief)
+            return [s[2] for s in vertical],[s['headline'] for s in horizontal]
+        for lines in titles():
+            self.assertEqual(lines,[brief['hook'],'Detail 01','Detail 02',brief['headline'],brief['cta']])
+        rear['displayLabel']='Rear intake grille'
+        nozzle['displayLabel']='Short nozzle'
+        for lines in titles():
+            self.assertEqual(lines,[brief['hook'],'Rear intake grille','Short nozzle',brief['headline'],brief['cta']])
+        brief['method']='problem'
+        for lines in titles():
+            self.assertEqual(lines,[brief['hook'],brief['headline'],'Short nozzle',brief['cta']])
+        brief['method']='scene'
+        for lines in titles():
+            self.assertEqual(lines,[brief['hook'],brief['headline'],'Rear intake grille','Short nozzle',brief['cta']])
+
     def test_nozzle_first_keeps_colour_clear_of_name_during_reveal(self):
         p=dict(name='Turbo Jet Fan Concept',color='Graphite',category='other')
         shot=(photo('nozzle','detail'),50,'Dust in keyboard gaps or car vents?','',1)

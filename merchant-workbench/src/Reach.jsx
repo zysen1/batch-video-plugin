@@ -1,5 +1,6 @@
 import {useRef,useState,useEffect} from 'react'
 import {ArrowRight,ChevronDown,ChevronRight,Copy,Download,Film,Globe2,Image as Picture,LoaderCircle,Mail,Package,ScanSearch,Search,ShoppingBag,Sparkles,Users,UserRoundPlus} from 'lucide-react'
+import {referencePosts} from './referencePosts.js'
 import {reachBrief, websites, platforms, periods, amounts, methods} from './reach.js'
 import {filesFor,manifestFor,addAsset,readAsset,dataBytes,makeKit,asURL} from './productKit.js'
 import {buildContent} from './messageAssets.js'
@@ -8,7 +9,7 @@ const markets={US:'美国',GB:'英国',DE:'德国',JP:'日本'}
 const goals={auto:'自动推荐',launch:'新品上架',convert:'促进购买',wholesale:'批发询盘'}
 const tasks={campaign:'全套推广',research:'只查热点',listing:'上架文案'}
 const labels={leads:'客户开发',research:'海外热点调研',campaign:'商品全套推广',listing:'上架与发布文案'}
-const defaults={product:'',market:'US',brandName:'',buyer:'',specs:'',pitch:'',rows:[],amount:10,audience:'',sites:'',listOpen:false,networks:platforms,days:30,method:'auto',focus:'auto',includeLeads:false}
+const defaults={product:'',market:'US',brandName:'',buyer:'',specs:'',pitch:'',rows:[],amount:10,audience:'',sites:'',listOpen:false,postLinks:'',networks:platforms,days:30,method:'auto',focus:'auto',includeLeads:false}
 const briefTip='只使用已核实的商品信息，生成后由你审核。'
 function Select({name,value,options,update,prefix}){
   return <label className="field"><span>{name}</span><span className="control">{prefix}<select aria-label={name} value={value} onChange={e=>update(e.target.value)}>{Object.entries(options).map(([v,label])=><option value={v} key={v}>{label}</option>)}</select><ChevronDown/></span></label>
@@ -29,7 +30,7 @@ function Output({form,kind}){
   const chosen=photo?.dataURL, other=photos.find(p=>p!==photo)?.dataURL||chosen
   const example=!form.product.trim()&&!chosen&&!form.rows.length
   return <div className="outputs">
-    <div className="outputTitle">{chosen?'素材构图预览':example?'交付示例':'本次交付'}<span>含上架文案和 7 天排期</span></div>
+    <div className="outputTitle">{chosen?'本次素材预览':example?'交付示例':'本次交付'}<span>含上架文案和 7 天排期</span></div>
     <div className="frames">
     {[[Film,'横屏 16:9','angle',chosen],[Film,'竖屏 9:16','hero',chosen],[Picture,'图文帖','detail',other]].map(([Icon,name,asset,url],i)=>
       <div key={name}><div className={'frame view'+i}>
@@ -41,17 +42,29 @@ function Output({form,kind}){
   </div>
 }
 function Networks({form,edit}){
+  const [expanded,setExpanded]=useState(false)
   const all=form.networks.length===platforms.length
+  const hasLinks=!!form.postLinks.trim()
+  let count=0,warning=''
+  try{count=referencePosts(form.postLinks,form.networks).length}catch(e){warning=e.message}
   function flip(v){
     let list=all?[v]:form.networks.includes(v)?form.networks.filter(n=>n!==v):[...form.networks,v]
     edit({networks:list.length?platforms.filter(n=>list.includes(n)):platforms})
   }
-  return <div className="networks"><div className="between"><strong>热点平台</strong>
+  return <div className="networks"><div className="between"><div className="postHead"><strong>热点平台</strong>
+    <button type="button" className="text postLink" aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}>{expanded?'收起链接':warning?'检查链接':hasLinks?'已选 '+count+' 条原帖':'补充原帖'}<ChevronDown/></button></div>
     <select aria-label="时间范围" value={form.days} onChange={e=>edit({days:+e.target.value})}>{periods.map(d=><option key={d} value={d}>近 {d} 天</option>)}</select></div>
     <div className="chips" role="group" aria-label="热点平台">
       <button type="button" aria-pressed={all} onClick={()=>edit({networks:platforms})}>全部</button>
       {platforms.map(n=><button type="button" key={n} aria-pressed={!all&&form.networks.includes(n)} onClick={()=>flip(n)}>{n}</button>)}
-    </div></div>
+    </div>
+    {expanded&&<div className="postInput">
+      <label className="field"><textarea aria-label="参考原帖链接" placeholder="每行粘贴一条原帖或视频链接，最多 12 条" rows="2" maxLength={18012} value={form.postLinks} onChange={e=>edit({postLinks:e.target.value})}/></label>
+      <div className="between"><small>{count?'去重后 '+count+' 条，提交时核对日期、热度与广告标记。':'可选。优先核对这些原帖，再搜索所选平台。'}</small>
+      {hasLinks&&<button type="button" className="text" onClick={()=>edit({postLinks:''})}>清空</button>}</div>
+    </div>}
+    {warning&&<p className="warn" role="alert">{warning}</p>}
+    </div>
 }
 function Leads({form,edit}){
   let message=''
@@ -60,13 +73,13 @@ function Leads({form,edit}){
     <div className="tabs wide">
       {['按市场找客户','已有官网名单'].map((s,i)=><button type="button" key={s} aria-pressed={form.listOpen===!!i} onClick={()=>edit({listOpen:!!i})}>{s}</button>)}
     </div>
-    <div className="row">
+    <div className={form.listOpen?"row single":"row"}>
       <label className="field grow"><span>目标客户</span><input aria-label="目标客户" value={form.audience} maxLength={180} placeholder="例如 汽车用品经销商" onChange={e=>edit({audience:e.target.value})}/></label>
       {!form.listOpen&&<Select name="查找数量" options={Object.fromEntries(amounts.map(x=>[x,'最多 '+x+' 家']))} value={form.amount} update={v=>edit({amount:+v})}/>}
     </div>
     {form.listOpen&&<label className="field"><span>企业官网</span><textarea rows="4" aria-label="客户官网名单" placeholder="每行一个官网，最多 50 家。只核对名单中的企业。" value={form.sites} onChange={e=>edit({sites:e.target.value})}/><small>{message||'请粘贴公开企业官网，不填个人邮箱。'}</small></label>}
-    <div className="leadList">{[[Search,'筛选渠道','核对当地经销商的在售商品和匹配理由'],[UserRoundPlus,'核实联系方式','区分供应商申请、商务邮箱和销售转接'],[Mail,'逐家写开发信','编辑当地语言草稿，记录进度，导出 CSV']].map(([Icon,t,d])=>
-      <div key={t}><Icon/><div><b>{t}</b><p>{d}</p></div></div>)}</div>
+    {form.listOpen?<p className="leadSummary"><Mail/>逐站核实采购入口，生成可编辑开发信和客户表。</p>:<div className="leadList">{[[Search,'筛选渠道','核对当地经销商的在售商品和匹配理由'],[UserRoundPlus,'核实联系方式','区分供应商申请、商务邮箱和销售转接'],[Mail,'逐家写开发信','编辑当地语言草稿，记录进度，导出 CSV']].map(([Icon,t,d])=>
+      <div key={t}><Icon/><div><b>{t}</b><p>{d}</p></div></div>)}</div>}
   </>
 }
 export default function Reach({Dialog,api,hosted,send,waiting,notify}){
@@ -77,7 +90,7 @@ export default function Reach({Dialog,api,hosted,send,waiting,notify}){
   const field=useRef(),nameOnFocus=useRef(''),picker=useRef()
   const kind=leads?'leads':mode,combined=kind==='campaign'&&form.includeLeads,taskName=combined?'营销素材与客户开发':labels[kind]
   const blocked=waiting||working
-  const hasInputs=!!(form.pitch||form.specs||form.rows.length||form.sites||form.brandName||form.buyer||form.audience)
+  const hasInputs=!!(form.pitch||form.specs||form.rows.length||form.sites||form.postLinks||form.brandName||form.buyer||form.audience)
   const visual=form.rows.some(row=>row.kind!=='doc')
   const message=api?.capabilities?.message
   const actuallySends=hosted&&message&&(!Object.keys(message).length||message.text)
