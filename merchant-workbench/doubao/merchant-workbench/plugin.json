@@ -1,17 +1,17 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "spotdesk-marketing-512",
-  "version": "5.1.2",
-  "description": "为跨境商品追踪六平台热点、制作横竖视频和图文，或批量核对企业公开商务邮箱并起草本地化开发信。",
+  "name": "spotdesk-marketing-521",
+  "version": "5.2.1",
+  "description": "按商品照片、视频选帧和规格制作海外电商内容，检索六平台案例，编写上架详情和开发信。",
   "extensions": {
     "com.doubao": {
       "displayName": {
-        "zh": "跨境营销 · 推广与获客 5.1.2",
+        "zh": "跨境营销 · 推广与获客 5.2.1",
         "en": "Product Campaigns and B2B Outreach"
       },
       "displayDescription": {
-        "zh": "查六平台热点，做横竖视频和图文。或按市场找企业，核对官网商务邮箱并逐家写开发信。只生成草稿。首次完整制作下载约 290–430 MB。",
-        "en": "Turn relevant examples into product videos and posters, or check business websites and draft individual introductions. Nothing is sent automatically."
+        "zh": "上传商品素材，查六平台热点，做横竖视频、图文和上架文案。按市场核对企业官网、整理客户、起草开发信。只做待审稿。",
+        "en": "Prepare product listings, two video formats, social posts and draft outreach from product images and specifications."
       },
       "icon": "./com.doubao/assets/icon.png"
     }

@@ -58,7 +58,7 @@ def update_shared():
     for source, skill, dest in [
         ('blender/merchant.py','product-studio','scripts'),
         *((f'blender/{kind}.py','product-studio','scripts') for kind in ('garment','headphones','shape','jetfan')),
-        *((f'production/{task}.py','product-studio','scripts') for task in ('catalog','signals','channels','link_campaign','reels','runtime','review','revise','playbooks','creatives','prospects')),
+        *((f'production/{task}.py','product-studio','scripts') for task in ('catalog','signals','channels','link_campaign','reels','runtime','review','revise','playbooks','creatives','prospects','local_assets','market_pack','listing_task')),
         *((f'production/{item}','product-studio','scripts') for item in ('start.sh','start.ps1','components.json')),
         *((f'production/{item}','acquisition','scripts') for item in ('prospects.py','catalog.py','runtime.py','components.json','start.sh','start.ps1')),
         ('public/burst.mp3','shot-lab','scripts'),
@@ -149,10 +149,10 @@ def frontend(folder):
 # Doubao caches same-name skills across workbenches. Version the installed
 # studio identifier while keeping the source folder stable for maintainers.
 STUDIO = 'spotdesk-product-studio'
-STUDIO_INSTALL = STUDIO + '-512'
+STUDIO_INSTALL = STUDIO + '-521'
 
 ACQUISITION = 'spotdesk-acquisition'
-ACQUISITION_INSTALL = ACQUISITION + '-512'
+ACQUISITION_INSTALL = ACQUISITION + '-521'
 
 def installed_name(text):
     return text.replace(STUDIO, STUDIO_INSTALL).replace(ACQUISITION, ACQUISITION_INSTALL)
@@ -173,6 +173,8 @@ def prepare(with_web=True, folder=DESK, *, overlay=False):
     package = {Path('plugin.json'): encode(meta), ICON: icon}
     skill_names = set()
     for file in safe_files(SKILLS):
+        if file.relative_to(SKILLS).parts[0] not in {STUDIO,ACQUISITION}:
+            continue
         if file.name == 'SKILL.md':
             name = file.parent.name
             skill_names.add(name)
@@ -188,14 +190,14 @@ def prepare(with_web=True, folder=DESK, *, overlay=False):
         target = Path(installed_name(file.relative_to(BENCH).as_posix()))
         package[target] = studio_names(file.read_bytes()) if file.name == 'SKILL.md' else file.read_bytes()
     skill_names = {installed_name(n) for n in skill_names}
-    require(len(skill_names)==8, '本工作台应提供 8 个技能')
+    require(skill_names=={STUDIO_INSTALL,ACQUISITION_INSTALL}, '只安装营销和获客两项技能')
     chat = {}
     chat_meta = json.loads(encode(meta))
     chat_meta['name'] = 'spotdesk-chat'
     chat_ext = chat_meta['extensions']['com.doubao']
     chat_ext.pop('banner', None)
     chat_ext['displayName'] = {'zh':'跨境营销助手','en':'Cross-border Marketing Assistant'}
-    chat_ext['displayDescription']['zh'] = '在豆包对话中使用推广计划、广告与沟通、商品建档、热点、分镜、社媒、店铺上新与获客归因八项技能。'
+    chat_ext['displayDescription']['zh'] = '用商品图片、规格和同款链接生成上架与营销素材，或核对海外企业并写开发信。'
     for path, data in package.items():
         if path == Path('plugin.json'):
             data = encode(chat_meta)

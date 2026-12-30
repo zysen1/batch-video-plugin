@@ -2,6 +2,7 @@
 // foreground user action should trigger send/open/save. No credentials here.
 import { DoubaoExtensions, DoubaoSchemeRoute, toSchemeUrl } from '@doubao-dev/doubao-mcp-extensions'
 import { App } from '@modelcontextprotocol/ext-apps'
+import { buildContent } from './messageAssets.js'
 
 let connecting
 const listeners = new Set()
@@ -88,7 +89,7 @@ async function historyPage(sdk, kind, cursor, conversationId) {
 
 async function start() {
   const app = new App(
-    { name: 'spotdesk-marketing', version: '5.1.2' },
+    { name: 'spotdesk-marketing', version: '5.2.1' },
     { availableDisplayModes: ['fullscreen'] },
     { autoResize: false },
   )
@@ -121,31 +122,8 @@ async function start() {
     async watch(visit) {
       if (sdk.pageVisibility?.isSupported()) return sdk.pageVisibility.onPageVisit(visit)
     },
-    async send(text, imageDataURL) {
-      if (!caps.message || (Object.keys(caps.message).length && !caps.message.text)) {
-        throw new Error('当前宿主不支持提交文字，请复制任务到豆包输入框。')
-      }
-      if (typeof text !== 'string' || !text.trim() || text.length > 20000) {
-        throw new Error('请填写 1 至 20000 个字符的任务。')
-      }
-      const content = [{ type: 'text', text }]
-      if (imageDataURL) {
-        if (!caps.message.image) {
-          throw new Error('当前豆包版本不支持附图。请取消附图后发送，或在输入框手动添加图片。')
-        }
-        const match = /^data:(image\/(?:png|jpe?g|webp|gif));base64,/i.exec(imageDataURL)
-        if (!match) throw new Error('附图仅支持 PNG、JPEG、WebP 或 GIF。请更换图片或取消附图。')
-        const data = imageDataURL.slice(match[0].length)
-        if (data.length > 4 * 1024 * 1024) throw new Error('图片超过 3 MB，请压缩后再发送或取消附图。')
-        if (!data || data.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) {
-          throw new Error('附图数据不完整，请重新选择图片或取消附图。')
-        }
-        content.push({
-          type: 'image',
-          mimeType: match[1].toLowerCase().replace('image/jpg', 'image/jpeg'),
-          data,
-        })
-      }
+    async send(text, attachments) {
+      const content = buildContent(text, attachments, caps.message)
       const now = performance.now()
       if (now - lastMessage < 2000) throw new Error('请间隔两秒再提交任务。')
       lastMessage = now

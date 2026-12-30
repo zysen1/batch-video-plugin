@@ -11,9 +11,9 @@ import re
 import tempfile
 
 if __package__:
-    from . import catalog, channels, playbooks, reels
+    from . import catalog, channels, playbooks, reels, market_pack
 else:
-    import catalog, channels, playbooks, reels
+    import catalog, channels, playbooks, reels, market_pack
 
 BRIEF = 'campaign.json'
 POSTERS = {'4:5': 'Campaign-4x5.jpg', '9:16': 'Campaign-9x16.jpg'}
@@ -56,8 +56,8 @@ def _field(value, key, limit, *, optional=False, copy=False):
 
 
 def validate(raw):
-    if not isinstance(raw, dict) or raw.keys() - (set(FIELDS) | {'method', 'examples'}):
-        raise ValueError('营销文件应只含 method、hook、cta、headline、subline、examples。')
+    if not isinstance(raw, dict) or raw.keys() - (set(FIELDS) | {'method', 'examples', 'listing'}):
+        raise ValueError('营销文件应只含 method、hook、cta、headline、subline、examples 和可选的 listing。')
     method = raw.get('method')
     if not isinstance(method, str) or method not in METHODS:
         raise ValueError('营销方法请选择 problem、demo 或 scene。')
@@ -73,6 +73,8 @@ def validate(raw):
                for k, n in CITATION.items()}
         catalog.check_url(row['url'])
         data['examples'].append(row)
+    listing=market_pack.normalize_listing(raw.get('listing'))
+    if listing: data['listing']=listing
     if len(_serialized(data)) > LIMIT:
         raise ValueError('整理后的营销文件超过 64 KB，请缩短案例内容。')
     return data

@@ -296,6 +296,14 @@ def analyze(data, today=None):
         value = data.get(key)
         campaign[key] = copy_line(default if value in ('', None) else value, key)
     campaign['examples'] = [e['example'] for e in signals[:8]]
+    if data.get('listing') is not None:
+        if __package__:
+            from .market_pack import normalize_listing
+        else:
+            from market_pack import normalize_listing
+        listing=normalize_listing(data['listing'])
+        if listing:
+            campaign['listing']=listing
     return dict(product=product, market=market, zone=zone, first=first, today=today, days=days,
                 rows=entries, rejected=rejected, campaign=campaign, platforms=platforms, searchTerm=term or product)
 

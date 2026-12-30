@@ -1,4 +1,4 @@
-"""From one public link to two local product cuts. No publisher login or upload."""
+"""From a product page or local assets to two cuts. No publisher login or upload."""
 import argparse
 import hashlib
 import json
@@ -12,9 +12,9 @@ import time
 from pathlib import Path
 
 if __package__:
-    from . import catalog, channels, signals, reels, review, creatives
+    from . import catalog, channels, signals, reels, review, creatives, local_assets, market_pack
 else:
-    import catalog, channels, signals, reels, review, creatives
+    import catalog, channels, signals, reels, review, creatives, local_assets, market_pack
 
 HERE = Path(__file__).resolve().parent
 
@@ -141,10 +141,15 @@ def render_concept(folder, ensure):
     save(folder/'product.json',p)
     return p
 
-def run(url, market, folder, tools, *, images=None, name='', color='', style=None, campaign=None, concept=None, bundle=False):
+def run(url, market, folder, tools, *, images=None, name='', color='', style=None, campaign=None,
+        concept=None, bundle=False, assets=None):
     if bundle and not campaign:
         raise ValueError('横竖视频和图文制作需要 --campaign 营销方案。')
-    if concept is not None:
+    if assets is not None:
+        if url or images or name or color or style or concept is not None:
+            raise ValueError('使用本地素材时只从清单读取商品信息，不混用网址、样机或其他画面。')
+        spec=local_assets.load(assets)
+    elif concept is not None:
         if concept!='jetfan' or url or images or name or color or style or not campaign:
             raise ValueError('概念制作仅接受独立样机、市场和营销文件，不混用商品链接或外部图片。')
     else:
@@ -156,7 +161,17 @@ def run(url, market, folder, tools, *, images=None, name='', color='', style=Non
     folder.mkdir(parents=True,exist_ok=True)
     folder=folder.resolve()
     ff,ensure,tool_report=tools
-    if concept:
+    if assets is not None:
+        print('按商品素材清单读取本机图片和视频静帧',flush=True)
+        p=local_assets.prepare(spec,folder,ff)
+        save(folder/'product.json',p)
+        trends={'items':[],'sources':[],'note':'本地素材制作，未抓取商品页或检索新闻。'}
+        save(folder/'trends.json',trends)
+        tool_report={**tool_report,'blender':'skipped','offline':True}
+        issues=[p['usage']]
+        print(p['usage'],flush=True)
+        warning=''
+    elif concept:
         print('制作原创涡轮风扇样机与四个产品视角',flush=True)
         p=render_concept(folder,ensure)
         # Campaign evidence comes from --playbooks. No news or product lookup is required.
@@ -181,6 +196,7 @@ def run(url, market, folder, tools, *, images=None, name='', color='', style=Non
     if warning:
         issues.append(warning)
         print(warning,flush=True)
+    has_model=assets is None and not warning
     opener=reels.prepare_opener(ff,folder,style,issues) if style else None
     if opener:
         print('开场 · '+opener['title']+(' · 实拍转场' if warning else ' · 商品模型入画'),flush=True)
@@ -189,18 +205,20 @@ def run(url, market, folder, tools, *, images=None, name='', color='', style=Non
     for key in ('youtube','tiktok'):
         try:
             if bundle and key=='youtube':
-                clips[key]=reels.compose_landscape(ff,folder,p,not warning,trends,campaign=brief)
+                clips[key]=reels.compose_landscape(ff,folder,p,has_model,trends,campaign=brief)
                 continue
-            clips[key]=reels.compose(ff,folder,p,key=='youtube',not warning,trends,
+            clips[key]=reels.compose(ff,folder,p,key=='youtube',has_model,trends,
                                      style=opener['style'] if opener else None,**options)
         except (OSError,RuntimeError,subprocess.SubprocessError) as err:
             issues.append(key+' 未完成 '+str(err)[-480:])
     print('5/5 审片页、发布草稿和复盘表',flush=True)
     channels.write(folder,p,trends,market,clips,**options,**({'bundle':True} if bundle else {}))
     info=dict(product=p['name'],color=p['color'],market=market,images=len(p['images']),
-              topicCount=len(trends['items']),model=not warning,modelType=p.get('modelType'),
+              topicCount=len(trends['items']),model=has_model,modelType=p.get('modelType'),
               clips=clips,notes=issues,tools=tool_report,
-              disclosure=('' if concept else '外观示意按参考图估算，无实物测量。')+p['usage'])
+              disclosure=('' if concept or assets is not None else '外观示意按参考图估算，无实物测量。')+p['usage'])
+    if assets is not None:
+        info['localAssets']=p['localAssets']
     if brief:
         try:
             info.update(creatives.write(ff,folder,p,brief))
@@ -209,6 +227,12 @@ def run(url, market, folder, tools, *, images=None, name='', color='', style=Non
                 info.update(creatives.write_post(folder,p,brief,market))
         except (OSError,RuntimeError,ValueError,subprocess.SubprocessError) as err:
             issues.append('海报或图文未完成 '+str(err)[-400:])
+        if bundle:
+            # Retain the listing even if an individual poster or clip failed.
+            try:
+                info.update(market_pack.write(folder,p,info,brief,market))
+            except (OSError,RuntimeError,ValueError) as err:
+                issues.append('上架与发布文案未完成 '+str(err)[-400:])
     if opener:
         info.update(style=opener['style'],requestedStyle=style,opener=opener)
         info['disclosure']+=' 开场「'+opener['title']+'」'+(
@@ -218,7 +242,8 @@ def run(url, market, folder, tools, *, images=None, name='', color='', style=Non
     review.write(folder,p,trends,info)
     print(folder,flush=True)
     print(json.dumps(info,ensure_ascii=False),flush=True)
-    return len(clips)==2 and (brief is None or bool(info.get('posters'))) and (not bundle or bool(info.get('post')))
+    return (len(clips)==2 and (brief is None or bool(info.get('posters')))
+            and (not bundle or bool(info.get('post') and info.get('marketPack'))))
 
 def main(tools=None):
     if tools is None:
@@ -231,6 +256,7 @@ def main(tools=None):
     ap=argparse.ArgumentParser(description=__doc__,allow_abbrev=False)
     source=ap.add_mutually_exclusive_group(required=True)
     source.add_argument('--url')
+    source.add_argument('--assets',type=Path,help='本机素材 JSON 清单，使用同目录的商品图片或视频选帧')
     source.add_argument('--concept',choices=['jetfan'],help='使用独立的原创风扇样机制作内部草稿')
     source.add_argument('--revise',type=Path,help='从完整的本地成片目录续改')
     ap.add_argument('--channel',choices=['tiktok','youtube'])
@@ -263,7 +289,8 @@ def main(tools=None):
         if any(x is not None for x in (args.channel,args.hook,args.cta,args.start_date)):
             ap.error('修改字幕或排期时请用 --revise 指定旧项目。')
         return 0 if run(args.url,args.market or 'US',args.out.expanduser(),tools,images=args.image,
-                        name=args.name,color=args.color,style=args.style,campaign=args.campaign,concept=args.concept,bundle=args.bundle) else 2
+                        name=args.name,color=args.color,style=args.style,campaign=args.campaign,
+                        concept=args.concept,bundle=args.bundle,assets=args.assets) else 2
     except Exception as exc:
         print('未完成本轮制作。'+str(exc)[:450],file=sys.stderr)
         return 1

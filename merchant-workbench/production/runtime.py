@@ -218,6 +218,9 @@ def main():
     if hasattr(sys.stdout,'reconfigure'):sys.stdout.reconfigure(encoding='utf-8',errors='replace')
     # The two research commands only need the standard library. Never prepare
     # the video encoder or Blender for a contacts list or a case study.
+    if sys.argv[1:2]==['--listing']:
+        import listing_task
+        return listing_task.main(sys.argv[2:])
     if sys.argv[1:2]==['--playbooks']:
         import playbooks
         print(json.dumps(playbooks.main(sys.argv[2:]),ensure_ascii=False))
@@ -293,5 +296,5 @@ def main():
 if __name__=='__main__':
     try:sys.exit(main())
     except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as e:
-        print('本次未完成。请重试，或在「自动剪片」内直接选图制作。',str(e)[:190],file=sys.stderr)
+        print('本次未完成。请检查文件及运行环境后重试。',str(e)[:190],file=sys.stderr)
         sys.exit(1)

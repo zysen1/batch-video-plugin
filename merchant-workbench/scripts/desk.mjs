@@ -6,22 +6,10 @@ import sharp from 'sharp'
 const out = 'desk-build/'
 await Promise.all([mkdir(out, { recursive: true }), mkdir('交付', { recursive: true })])
 const art = {}
-for (const key of ['cover', 'drift', 'dive', 'camp', 'splash', 'rocket', 'angle', 'hero']) {
-  const product = key === 'angle' || key === 'hero'
-  const img = sharp(product ? 'data/thumbnails/' + key + '.png' : 'public/art/' + key + '.jpg')
-  const compressed = await img
-    .resize({
-      width: key === 'cover' ? 1160 : product ? 258 : 378,
-      withoutEnlargement: true,
-    })
-    .webp({ quality: key === 'cover' ? 73 : 62 })
-    .toBuffer()
+for (const key of ['hero','detail','angle']) {
+  const compressed = await sharp('data/thumbnails/' + key + '.png').webp({quality:88}).toBuffer()
   art[key] = 'data:image/webp;base64,' + compressed.toString('base64')
 }
-art.sample =
-  'data:video/mp4;base64,' + (await readFile('public/renders/sample-silent.mp4')).toString('base64')
-art.sampleFrames =
-  'data:image/webp;base64,' + (await readFile('public/renders/sample-frames.webp')).toString('base64')
 const { outputFiles } = await build({
   entryPoints: ['src/Desk.jsx'],
   bundle: true,
@@ -40,13 +28,13 @@ const { outputFiles } = await build({
 })
 const js = outputFiles[0].text
 const sheets = await Promise.all(
-  ['desk', 'reviseForm', 'reach'].map((name) => readFile('src/' + name + '.css', 'utf8')),
+  ['reach'].map((name) => readFile('src/' + name + '.css', 'utf8')),
 )
 const css = (await transform(sheets.join('\n'), { loader: 'css', minify: true })).code
 const header =
   '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>跨境营销 · 商品推广与获客</title><style>' +
   css +
-  '</style></head><body><div id="desk"><main class="boot"><strong>跨境营销</strong><p>用商品链接做营销素材，或查找海外企业客户。</p></main></div>'
+  '</style></head><body><div id="desk"><main class="boot"><strong>跨境营销</strong><p>添加商品照片、视频和规格，准备海外推广或开发客户。</p></main></div>'
 const tail = '</body></html>'
 // Bundle the script directly so first paint and initialization need no
 // separately signed CDN asset. The preview and imported homepage are identical.
@@ -54,4 +42,5 @@ const html = header + '<script>' + js.replace(/<\/script/gi, '<\\/script') + '</
 await rm(out + 'desk.js', { force: true })
 await writeFile(out + 'index.html', html)
 await writeFile('交付/跨境营销·创作台.html', html)
+await writeFile('交付/跨境营销工作台预览.html', html)
 console.log('Desktop workbench · single HTML ·', Buffer.byteLength(html), 'bytes')

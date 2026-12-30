@@ -9,9 +9,9 @@ import shutil
 import tempfile
 
 if __package__:
-    from . import channels, reels, review, creatives
+    from . import channels, reels, review, creatives, market_pack
 else:
-    import channels, reels, review, creatives
+    import channels, reels, review, creatives, market_pack
 
 CLIPS = {'tiktok': 'TikTok.mp4', 'youtube': 'YouTube-Shorts.mp4'}
 BUNDLE = {**CLIPS, 'youtube':'YouTube.mp4'}
@@ -239,6 +239,8 @@ def run(source,destination,channel,tools,*,hook=None,cta=None,start_date=None,ca
             report.update(creatives.write_post(work,product,creatives.load(work/creatives.BRIEF),report['market']))
         channels.write(work,product,trends,report['market'],clips,calendar=calendar,campaign=brief,
                        **({'bundle':True} if bundle else {}))
+        if bundle:
+            report.update(market_pack.write(work,product,report,creatives.load(work/creatives.BRIEF),report['market']))
         fields=[key for key,value in [('hook',hook),('cta',cta),('startDate',first),('campaign',brief)] if value]
         report['revision']=dict(channel=channel or 'both',hook=brief['hook'] if brief else shots[0].get('hook'),
                                 cta=brief['cta'] if brief else shots[-1].get('cta'),

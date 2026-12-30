@@ -1,549 +1,216 @@
-import { useState, useRef } from 'react'
-import {
-  ArrowRight,
-  ArrowUpRight,
-  ChartNoAxesCombined,
-  Play,
-  Link2,
-  Mail,
-  Users,
-  ChevronDown,
-  Plus,
-  Minus,
-  Check,
-  Copy,
-  Globe2,
-  FolderOpen,
-  LayoutGrid,
-  ChevronLeft,
-  ChevronRight,
-  X,
-} from 'lucide-react'
-import { reachBrief, websites, sources, periods, amounts, methods } from './reach.js'
-const refs = [
-  {
-    id: 'scene',
-    name: '场景代入',
-    brand: 'Club del Sole',
-    asset: 'cover',
-    tag: '户外 · 场景代入',
-    title: '把周末带去山里',
-    sub: '跟着一次出行，看懂商品的使用场景。',
-    case: '这家意大利度假品牌把目的地和户外体验放在前面，再引导观众访问预订页。活动中，从目的地页进入预订页的访客转化率为 9.75%。',
-    try: '先让观众看到清晨的徒步路线，再切到背包侧袋里的水壶，最后定格开盖细节。缺少实拍的镜头只列为补拍建议。',
-    link: 'club-del-sole-tiktok-success-story',
-  },
-  {
-    id: 'demo',
-    name: '细节演示',
-    brand: 'Samsonite',
-    asset: 'splash',
-    tag: '饮品 · 细节演示',
-    title: '拉近看，才懂细节',
-    sub: '从局部特写转到完整外观。',
-    case: 'Samsonite 在欧洲五个市场把创作者视频与商品轮播结合起来。TikTok 记录的这次视频购物广告投产比为 3。',
-    try: '同一件商品拆成三步展示。拿水壶举例，先看提环和杯盖，再看握持方式，最后给出完整商品图。',
-    link: 'samsonite',
-  },
-  {
-    id: 'problem',
-    name: '痛点切入',
-    brand: 'Goodfair',
-    asset: 'camp',
-    tag: '露营 · 痛点切入',
-    title: '出门，到底带哪件？',
-    sub: '从一个真实的选购问题开始。',
-    case: 'Goodfair 用仓库实拍和科普内容回答用户疑问。TikTok 的案例报告显示，活动点击率相较该账号平均值提高了 87.2%。',
-    try: '先抛出买家在意的问题，再用商品细节回答。例如露营时怎样单手提水壶，可以展示提环和握持照片。',
-    link: 'goodfair-466',
-  },
-]
-const sample =
-  'Hello,\n\nI’m reaching out from VELA about our 600 mL hiking bottle. Its carry loop makes it easy to pick up between stops on a trail.\n\nWould a product sheet help your outdoor buying team assess the fit?\n\nBest,\nVELA team\n\nIf you’d prefer no follow-up, please let me know.'
-function Selector({ label, value, options, set, icon }) {
-  return (
-    <label className="rfield">
-      {label}
-      <span className="rbox">
-        {icon}
-        <select aria-label={label} value={value} onChange={(e) => set(e.target.value)}>
-          {options.map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-        <ChevronDown size={15} />
-      </span>
-    </label>
-  )
+import {useRef,useState,useEffect} from 'react'
+import {ArrowRight,ChevronDown,ChevronRight,Copy,Download,Film,Globe2,Image as Picture,LoaderCircle,Mail,Package,ScanSearch,Search,ShoppingBag,Sparkles,Users,UserRoundPlus} from 'lucide-react'
+import {reachBrief, websites, platforms, periods, amounts, methods} from './reach.js'
+import {filesFor,manifestFor,addAsset,readAsset,dataBytes,makeKit,asURL} from './productKit.js'
+import {buildContent} from './messageAssets.js'
+import Materials,{downloadKit} from './Materials.jsx'
+const markets={US:'美国',GB:'英国',DE:'德国',JP:'日本'}
+const goals={auto:'自动推荐',launch:'新品上架',convert:'促进购买',wholesale:'批发询盘'}
+const tasks={campaign:'全套推广',research:'只查热点',listing:'上架文案'}
+const labels={leads:'客户开发',research:'海外热点调研',campaign:'商品全套推广',listing:'上架与发布文案'}
+const defaults={product:'',market:'US',brandName:'',buyer:'',specs:'',pitch:'',rows:[],amount:10,audience:'',sites:'',listOpen:false,networks:platforms,days:30,method:'auto',focus:'auto',includeLeads:false}
+const briefTip='只使用已核实的商品信息，生成后由你审核。'
+function Select({name,value,options,update,prefix}){
+  return <label className="field"><span>{name}</span><span className="control">{prefix}<select aria-label={name} value={value} onChange={e=>update(e.target.value)}>{Object.entries(options).map(([v,label])=><option value={v} key={v}>{label}</option>)}</select><ChevronDown/></span></label>
 }
-export default function Reach({
-  brand,
-  tab,
-  setTab,
-  go,
-  market,
-  setMarket,
-  product,
-  setProduct,
-  submit,
-  ready,
-  waiting,
-  sampleOpen,
-  hosted,
-  api,
-  Dialog,
-  say,
-  draft,
-  change,
-  children,
-}) {
-  const leads = tab === 'leads',
-    [error, fail] = useState(''),
-    [preview, review] = useState(''),
-    [showExample, detail] = useState(false),
-    [idx, setIdx] = useState(0)
-  const ref = refs[idx],
-    field = useRef(),
-    initial = useRef(!product.trim()),
-    [manualCopy, markCopy] = useState(false),
-    [custom, more] = useState(false)
-  const list = draft.listOpen ?? !!draft.sites
-  const { platform, method, days, amount, sites, audience, pitch, brand: company } = draft
-  const edit = (patch) => {
-    change({ ...draft, ...patch })
-    fail('')
-    review('')
+function Toggle({title,open,onClick,children}){
+  return <button type="button" className="toggle" aria-expanded={open} onClick={onClick}>{open?<ChevronDown/>:<ChevronRight/>}{title}<small>{children}</small></button>
+}
+function summary(form,kind){
+  return reachBrief({...form,kind,method:kind==='campaign'?form.method:'auto',sites:kind==='leads'&&form.listOpen?form.sites:'',materials:manifestFor(form.rows)})
+}
+function Output({form,kind}){
+  if(kind==='research')return <div className="outputText">
+    <ScanSearch/><div><b>热点来源与商品拍法</b><p>按同平台、同指标比较原帖，提炼前三秒、演示镜头和互动问题。证据不足处单列。</p></div>
+  </div>
+  if(kind==='listing')return <div className="outputText"><ShoppingBag/><div><b>五个渠道的可编辑文案</b><p>Amazon 标题、卖点和搜索词，独立站详情，以及 TikTok、YouTube、Instagram 的发布稿。</p></div></div>
+  const photos=form.rows.filter(x=>x.kind!=='doc')
+  const photo=photos.find(x=>x.role==='product')||photos[0]
+  const chosen=photo?.dataURL, other=photos.find(p=>p!==photo)?.dataURL||chosen
+  const example=!form.product.trim()&&!chosen&&!form.rows.length
+  return <div className="outputs">
+    <div className="outputTitle">{chosen?'素材构图预览':example?'交付示例':'本次交付'}<span>含上架文案和 7 天排期</span></div>
+    <div className="frames">
+    {[[Film,'横屏 16:9','angle',chosen],[Film,'竖屏 9:16','hero',chosen],[Picture,'图文帖','detail',other]].map(([Icon,name,asset,url],i)=>
+      <div key={name}><div className={'frame view'+i}>
+        {url||example?<img src={url||__DESK_MEDIA__[asset]} alt=""/>:<Icon/>}
+        <span aria-hidden="true">{i===2?'Aa':'▶'}</span>
+      </div><small>{name}</small></div>
+    )}
+    </div>
+  </div>
+}
+function Networks({form,edit}){
+  const all=form.networks.length===platforms.length
+  function flip(v){
+    let list=all?[v]:form.networks.includes(v)?form.networks.filter(n=>n!==v):[...form.networks,v]
+    edit({networks:list.length?platforms.filter(n=>list.includes(n)):platforms})
   }
-  const switchTo = (id) => {
-    if (waiting) return
-    setTab(id)
-    fail('')
-    review('')
-    more(false)
-    detail(false)
+  return <div className="networks"><div className="between"><strong>热点平台</strong>
+    <select aria-label="时间范围" value={form.days} onChange={e=>edit({days:+e.target.value})}>{periods.map(d=><option key={d} value={d}>近 {d} 天</option>)}</select></div>
+    <div className="chips" role="group" aria-label="热点平台">
+      <button type="button" aria-pressed={all} onClick={()=>edit({networks:platforms})}>全部</button>
+      {platforms.map(n=><button type="button" key={n} aria-pressed={!all&&form.networks.includes(n)} onClick={()=>flip(n)}>{n}</button>)}
+    </div></div>
+}
+function Leads({form,edit}){
+  let message=''
+  if(form.listOpen&&form.sites.trim())try{message='去重后 '+websites(form.sites).length+' 家企业'}catch(e){message=e.message}
+  return <>
+    <div className="tabs wide">
+      {['按市场找客户','已有官网名单'].map((s,i)=><button type="button" key={s} aria-pressed={form.listOpen===!!i} onClick={()=>edit({listOpen:!!i})}>{s}</button>)}
+    </div>
+    <div className="row">
+      <label className="field grow"><span>目标客户</span><input aria-label="目标客户" value={form.audience} maxLength={180} placeholder="例如 汽车用品经销商" onChange={e=>edit({audience:e.target.value})}/></label>
+      {!form.listOpen&&<Select name="查找数量" options={Object.fromEntries(amounts.map(x=>[x,'最多 '+x+' 家']))} value={form.amount} update={v=>edit({amount:+v})}/>}
+    </div>
+    {form.listOpen&&<label className="field"><span>企业官网</span><textarea rows="4" aria-label="客户官网名单" placeholder="每行一个官网，最多 50 家。只核对名单中的企业。" value={form.sites} onChange={e=>edit({sites:e.target.value})}/><small>{message||'请粘贴公开企业官网，不填个人邮箱。'}</small></label>}
+    <div className="leadList">{[[Search,'筛选渠道','核对当地经销商的在售商品和匹配理由'],[UserRoundPlus,'核实联系方式','区分供应商申请、商务邮箱和销售转接'],[Mail,'逐家写开发信','编辑当地语言草稿，记录进度，导出 CSV']].map(([Icon,t,d])=>
+      <div key={t}><Icon/><div><b>{t}</b><p>{d}</p></div></div>)}</div>
+  </>
+}
+export default function Reach({Dialog,api,hosted,send,waiting,notify}){
+  const [form,set]=useState(defaults),[mode,select]=useState('campaign'),[leads,switchTab]=useState(false)
+  const [detail,showDetails]=useState(false),[error,fail]=useState(''),[uploadError,problem]=useState(''),[working,wait]=useState(false)
+  const [modal,pop]=useState(''),[preview,review]=useState(null),[nextName,changeTo]=useState(''),[warning,warn]=useState('')
+  const [saving,busy]=useState(false)
+  const field=useRef(),nameOnFocus=useRef(''),picker=useRef()
+  const kind=leads?'leads':mode,combined=kind==='campaign'&&form.includeLeads,taskName=combined?'营销素材与客户开发':labels[kind]
+  const blocked=waiting||working
+  const hasInputs=!!(form.pitch||form.specs||form.rows.length||form.sites||form.brandName||form.buyer||form.audience)
+  const visual=form.rows.some(row=>row.kind!=='doc')
+  const message=api?.capabilities?.message
+  const actuallySends=hosted&&message&&(!Object.keys(message).length||message.text)
+  const topic=form.product.trim()||'附图商品'
+  const edit=patch=>{set(prev=>({...prev,...patch}));fail('');warn('');if(patch.rows)problem('')}
+  useEffect(()=>{
+    const guard=e=>{if(e.dataTransfer?.types?.includes('Files'))e.preventDefault()}
+    document.addEventListener('dragover',guard);document.addEventListener('drop',guard)
+    return ()=>{document.removeEventListener('dragover',guard);document.removeEventListener('drop',guard)}
+  },[])
+  function dismiss(){pop('');review(null);warn('')}
+  function reset(product=''){
+    set({...defaults,product,market:form.market})
+    showDetails(false);fail('');problem('');nameOnFocus.current=product;dismiss()
   }
-  const onAction = async (kind, peek = false) => {
-    if (waiting) return
-    try {
-      if (leads && list && !sites.trim()) throw Error('请粘贴官网，或收起名单改为按市场搜索。')
-      const text = reachBrief({ ...draft, kind, market, product, sites: list ? sites : '' })
-      fail('')
-      if (!ready || peek) {
-        review(text)
-        return
-      }
-      await submit(
-        text,
-        { campaign: draft.includeLeads ? '营销素材与客户开发' : '热门营销 · 横竖视频与图文', research: '海外热点调研', leads: '开发客户' }[kind],
-      )
-    } catch (e) {
-      fail(e.message)
-      if (!product.trim()) field.current?.focus()
+  function newName(value){
+    if(nameOnFocus.current&&hasInputs&&form.product.trim()!==value.trim()){
+      changeTo(value);pop('rename');return
     }
+    edit({product:value})
   }
-  const choose = () => {
-    edit({ method: ref.id })
-    detail(false)
-    more(true)
-    field.current?.focus()
+  async function sample(){
+    wait(true)
+    try{
+      let rows=[]
+      for (const key of ['hero','detail','angle']){
+        const file=new File([dataBytes(__DESK_MEDIA__[key])],key+'.webp',{type:'image/webp'})
+        rows=addAsset(rows,await readAsset(file))
+      }
+      edit({product:'VELA 600 mL 户外水壶',brandName:'VELA',rows,pitch:'600 mL，冰川蓝瓶身，提环式瓶盖。仅作概念展示。'})
+    }catch(e){problem(e.message)}finally{wait(false)}
   }
-  const url = 'https://ads.tiktok.com/business/' + (idx === 2 ? 'en-US' : 'en') + '/inspiration/' + ref.link
-  const source = async () => {
-    if (!hosted) {
-      window.open(url, '_blank', 'noopener,noreferrer')
+  async function sendOrView(peek=false){
+    if(blocked)return
+    let text
+    try{
+      if(kind==='leads'&&form.listOpen&&!form.sites.trim())throw Error('请填写企业官网，或改为按市场找客户。')
+      text=summary(form,kind)
+      fail('')
+    }catch(e){fail(e.message);if(!form.product.trim())field.current?.focus();return}
+    const files=filesFor(form.rows)
+    let reason='',attachments=files
+    if(!actuallySends)reason=hosted?'当前豆包没有提供直接提交能力。':'这是本地预览，复制任务到豆包工作即可继续。'
+    else{
+      try{
+        if(visual&&!message.image&&message.resource){
+          const kit=makeKit(form)
+          if(kit.size>3850000)throw Error('资料包超过直接提交大小。')
+          const dataURL=asURL(new Uint8Array(await kit.arrayBuffer()),'application/zip')
+          attachments=[{name:'product.zip',dataURL}]
+        }
+        buildContent(text,attachments,message)
+      }catch(e){reason=e.message}
+    }
+    if(peek||reason){
+      review({text,reason,attachments})
+      pop('preview')
       return
     }
-    try {
-      await api.open(url)
-    } catch {
-      try {
-        await navigator.clipboard.writeText(url)
-        say('已复制 TikTok 案例地址')
-      } catch {
-        review(url)
-        detail(false)
-      }
+    try{
+      await send(text,attachments,taskName,topic)
+      dismiss()
+    }catch(e){
+      if(files.length){review({text,reason:e.message,attachments,checkExisting:/草稿|未确认|提交状态/.test(e.message)});pop('preview')}
+      else fail(e.message)
     }
   }
-  const switchCase = (n) => setIdx((idx + n + refs.length) % refs.length)
-  let summary = ''
-  if (list && sites.trim())
-    try {
-      summary = '已识别 ' + websites(sites).length + ' 家企业'
-    } catch (e) {
-      summary = e.message
-    }
-  return (
-    <div className="reach">
-      <header>
-        <div className="rbar">
-          <button className="brand" onClick={() => switchTo('campaign')}>
-            {brand}跨境营销
-          </button>
-          <nav aria-label="工作台">
-            <button aria-current={!leads ? 'page' : undefined} onClick={() => switchTo('campaign')}>
-              <ChartNoAxesCombined size={17} />
-              热门营销
-            </button>
-            <button aria-current={leads ? 'page' : undefined} onClick={() => switchTo('leads')}>
-              <Users size={17} />
-              客户开发
-            </button>
-          </nav>
-          <div className="reachLinks">
-            <button onClick={() => go('files')} aria-label="我的项目">
-              <FolderOpen size={17} />
-              <span>我的项目</span>
-            </button>
-            <button onClick={() => go('home')} aria-label="更多工具">
-              <LayoutGrid size={16} />
-              <span>更多工具</span>
-            </button>
-          </div>
+  async function copy(){
+    try{await navigator.clipboard.writeText(preview.text);warn('已复制任务文字。'+(form.rows.length?'请同时附上商品资料包。':''))}
+    catch{picker.current?.select();warn('已选中文字，请按系统复制快捷键。')}
+  }
+  const action=leads?'找客户并写开发信':mode==='campaign'?combined?'生成素材并开发客户':'生成推广素材':mode==='research'?'查找海外热点':'生成上架文案'
+  return <main className="wrap">
+    <form onKeyDown={e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'&&e.target.type==='text')e.preventDefault()}} onSubmit={e=>{e.preventDefault();sendOrView()}} noValidate>
+      <fieldset className="sheet productPane" disabled={blocked}>
+        <div className="between"><h2><span className="glyph"><Package/></span>商品资料</h2>
+          {!hasInputs&&!form.product?<button type="button" className="text" onClick={sample}>试用示例</button>:<button type="button" className="text quiet" onClick={()=>hasInputs?pop('reset'):reset()}>更换商品</button>}</div>
+        <div className="row identity">
+          <label className="field grow"><span>商品名称或链接</span><input autoComplete="off" aria-label="商品名称或链接" placeholder={visual?'留空可按主图识别品类':'输入品名或商品页链接'} value={form.product} ref={field}
+          onFocus={()=>nameOnFocus.current=form.product.trim()}
+          onChange={e=>newName(e.target.value)}/></label>
+          <Select name="目标市场" prefix={<Globe2/>} value={form.market} options={markets} update={market=>edit({market})}/>
         </div>
-      </header>
-      <main className={'reachMain ' + (leads ? 'outreach' : '')}>
-        <section className="reachSheet">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              onAction(tab)
-            }}
-            noValidate
-          >
-            <h1>{leads ? '找海外客户，写开发信' : '把海外热点变成商品素材'}</h1>
-            <p>
-              {leads
-                ? '找匹配的经销商，核对官网联系方式，逐家写信并跟进。'
-                : '按产品查海外热点，生成横屏视频、竖屏短片和图文帖。'}
-            </p>
-            <fieldset disabled={waiting}>
-              <label className="rfield">
-                商品名称或链接
-                <span className="rbox">
-                  <Link2 size={17} />
-                  <input
-                    ref={field}
-                    aria-label="商品名称或链接"
-                    autoComplete="off"
-                    type="text"
-                    placeholder={
-                      leads ? '例如 便携咖啡机，或粘贴商品页链接' : '输入商品名试做，或粘贴自家商品链接'
-                    }
-                    value={product}
-                    onFocus={() => (initial.current = !product.trim())}
-                    onChange={(e) => {
-                      setProduct(e.target.value, initial.current)
-                      fail('')
-                      review('')
-                    }}
-                  />
-                  {product && (
-                    <button
-                      type="button"
-                      aria-label="清空商品"
-                      onClick={() => {
-                        setProduct('')
-                        fail('')
-                        field.current.focus()
-                        initial.current = true
-                      }}
-                    >
-                      <X size={15} />
-                    </button>
-                  )}
-                </span>
-              </label>
-              <div className={'rgrid ' + (leads ? 'two' : '')}>
-                <Selector
-                  icon={<Globe2 size={16} />}
-                  label="目标市场"
-                  value={market}
-                  options={Object.entries({ US: '美国', GB: '英国', DE: '德国', JP: '日本' })}
-                  set={(val) => {
-                    setMarket(val)
-                    fail('')
-                  }}
-                />
-                {leads ? (
-                  <label className="rfield">
-                    目标客户
-                    <span className="rbox">
-                      <input
-                        aria-label="目标客户"
-                        value={audience}
-                        placeholder="自动匹配经销商和零售商"
-                        onChange={(e) => edit({ audience: e.target.value })}
-                      />
-                    </span>
-                  </label>
-                ) : (
-                  <>
-                    <Selector
-                      label="参考平台"
-                      options={sources.map((x) => [x, x === '跨平台' ? '全部 6 个平台' : x])}
-                      value={platform}
-                      set={(value) => edit({ platform: value })}
-                    />
-                    <Selector
-                      label="时间范围"
-                      options={periods.map((x) => [x, '近 ' + x + ' 天'])}
-                      value={days}
-                      set={(value) => edit({ days: +value })}
-                    />
-                  </>
-                )}
-              </div>
-              {!leads && platform==='跨平台' && (
-                <div className="reachNetworks" aria-label="所选平台">
-                  {sources.slice(1,7).map(name=><button type="button" key={name} onClick={()=>edit({platform:name})}
-                    title={'只查 '+name} aria-label={'只查 '+name}>{name}</button>)}
-                </div>
-              )}
-              {leads && (
-                <div className="rangeLine">
-                  <button
-                    type="button"
-                    aria-expanded={list}
-                    onClick={() => edit({ listOpen: !list })}
-                  >
-                    {list ? <Minus size={15} /> : <Plus size={15} />}已有客户官网
-                  </button>
-                  {!list && (
-                    <label>
-                      最多
-                      <select
-                        aria-label="企业数量"
-                        value={amount}
-                        onChange={(e) => edit({ amount: +e.target.value })}
-                      >
-                        {amounts.map((n) => (
-                          <option key={n} value={n}>
-                            {n} 家
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                </div>
-              )}
-              {leads && list && (
-                <label className="siteList">
-                  <textarea
-                    aria-label="客户官网名单"
-                    rows="3"
-                    placeholder={'每行一个官网，最多 50 家。填写后只核对这些公司。'}
-                    value={sites}
-                    onChange={(e) => edit({ sites: e.target.value })}
-                  />
-                  <small>{summary || '只填企业官网，不填私人邮箱。'}</small>
-                </label>
-              )}
-              <button type="button" className="openMore" aria-expanded={custom} onClick={() => more(!custom)}>
-                {custom ? <Minus size={15} /> : <Plus size={15} />}
-                {leads
-                  ? '品牌与卖点'
-                  : method === 'auto'
-                    ? '卖点与创意偏好'
-                    : '创意偏好 · ' + methods[method]}
-                <small>{pitch || (leads && company) ? '已填写' : '选填'}</small>
-              </button>
-              {custom && (
-                <div className="rgrid prefs">
-                  {leads ? (
-                    <label className="rfield">
-                      品牌
-                      <span className="rbox">
-                        <input
-                          aria-label="品牌"
-                          value={company}
-                          placeholder="发信品牌"
-                          onChange={(e) => edit({ brand: e.target.value })}
-                        />
-                      </span>
-                    </label>
-                  ) : (
-                    <Selector
-                      label="营销手法"
-                      options={Object.entries(methods)}
-                      value={method}
-                      set={(value) => edit({ method: value })}
-                    />
-                  )}
-                  <label className="rfield">
-                    商品卖点
-                    <span className="rbox">
-                      <input
-                        value={pitch}
-                        aria-label="商品卖点"
-                        placeholder="填写已确认的商品特色"
-                        onChange={(e) => edit({ pitch: e.target.value })}
-                      />
-                    </span>
-                  </label>
-                </div>
-              )}
-              {!leads && (
-                <label className="withLeads">
-                  <input type="checkbox" checked={!!draft.includeLeads}
-                    onChange={(e)=>edit({ includeLeads:e.target.checked })}/>
-                  同时找最多 10 家客户并写开发信
-                </label>
-              )}
-              {error && (
-                <p role="alert" className="error">
-                  {error}
-                </p>
-              )}
-              <div className="reachActions">
-                <button className="solid" type="submit">
-                  {waiting ? '提交中…' : leads ? '找客户并写开发信' : draft.includeLeads ? '生成素材并开发客户' : '生成横竖视频和图文'}
-                  <ArrowRight size={17} />
-                </button>
-                <button
-                  type="button"
-                  className="altAction"
-                  onClick={() => onAction(leads ? 'leads' : 'research', leads)}
-                >
-                  {leads ? '预览任务' : '只查热点'}
-                </button>
-              </div>
-            </fieldset>
-            <p className="reachTip">
-              {leads
-                ? '可改信、记录进度、导出名单。只写草稿，不发送。'
-                : (market === 'DE' || market === 'JP' ? '素材内为英文，另附当地语言文案。' : '') +
-                  (product.trim() && !/^https:\/\//i.test(product.trim())
-                    ? '仅填品类会制作内部样稿。推广自己的款式请贴商品链接。'
-                    : '按需联网查原帖，缺少可核实的数据时标注为测试方向。')}
-            </p>
-          </form>
-          {leads ? (
-            <aside className="letterPane">
-              <div className="letter">
-                <div className="letterTop">
-                  <Mail size={18} />
-                  开发信示例 <small>未发送</small>
-                </div>
-                <strong>Hiking bottles for your outdoor range</strong>
-                <div className="mailText" lang="en">
-                  {sample}
-                </div>
-                <button
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(sample)
-                      say('已复制示例开发信')
-                    } catch {
-                      review(sample)
-                    }
-                  }}
-                >
-                  <Copy size={14} />
-                  复制示例
-                </button>
-              </div>
-            </aside>
-          ) : (
-            <aside className={'rposter case-' + ref.asset}>
-              <img key={idx} src={__DESK_MEDIA__[ref.asset]} alt="" />
-              <div className="rposterTop">
-                <span>创意示例</span>
-                <button onClick={sampleOpen} aria-label="看样片">
-                  <Play size={12} fill="currentColor" />
-                  水壶样片
-                </button>
-              </div>
-              <div className="rposterText">
-                <small>{ref.tag}</small>
-                <h2>{ref.title}</h2>
-                <div>
-                  <button onClick={() => detail(true)}>
-                    看案例拆解 <ArrowUpRight size={16} />
-                  </button>
-                  <div className="stepCase">
-                    <button aria-label="上一个案例" onClick={() => switchCase(-1)}>
-                      <ChevronLeft size={17} />
-                    </button>
-                    <button aria-label="下一个案例" onClick={() => switchCase(1)}>
-                      <ChevronRight size={17} />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </aside>
-          )}
-        </section>
-        {children}
-      </main>
-      {preview && (
-        <Dialog
-          close={() => {
-            markCopy(false)
-            review('')
-          }}
-          title={preview === sample ? '示例邮件' : hosted ? '任务预览' : '复制到豆包工作'}
-        >
-          <div className="copyReady">
-            <textarea
-              aria-label="任务正文"
-              readOnly
-              rows={10}
-              key={preview}
-              value={preview}
-              onFocus={(e) => e.target.select()}
-            />
-            {manualCopy && <p role="alert">文字已选中，请按 ⌘C 或 Ctrl+C 复制。</p>}
-          </div>
+        <Materials form={form} edit={edit} Dialog={Dialog} notify={notify} hosted={hosted} api={api} working={working} wait={wait} disabled={blocked} error={problem}/>
+        {uploadError&&<p className="warn" role="alert">{uploadError}</p>}
+        <label className="field"><span>核心卖点 <small>选填</small></span><textarea rows="2" maxLength={180} aria-label="商品卖点" placeholder="例如 短吹嘴、握柄可调，适合清洁车内缝隙" value={form.pitch} onChange={e=>edit({pitch:e.target.value.replace(/[\r\n]+/g,' ')})}/></label>
+        <Toggle title="品牌、买家与规格" open={detail} onClick={()=>showDetails(!detail)}>{form.specs||form.brandName||form.buyer?'已填写':'选填'}</Toggle>
+        {detail&&<div className="additional">
+          <div className="row equal">{[['brandName','品牌或公司','对外使用的名称',80],['buyer','目标买家','如 汽车美容店',100]].map(([k,title,hint,max])=>
+          <label className="field" key={k}><span>{title}</span><input aria-label={title} maxLength={max} value={form[k]} placeholder={hint} onChange={e=>edit({[k]:e.target.value})}/></label>)}</div>
+          <label className="field"><span>规格与供货条件</span><textarea aria-label="规格与供货条件" rows="3" placeholder="型号、尺寸、材料、起订量、交期、可公开报价等" maxLength={700} value={form.specs} onChange={e=>edit({specs:e.target.value})}/></label></div>}
+      </fieldset>
+      <fieldset className="sheet taskPane" disabled={blocked}>
+        <nav>{[[false,Sparkles,'热门营销'],[true,Users,'客户开发']].map(([isLead,Icon,name])=>
+          <button type="button" key={name} aria-current={leads===isLead?'page':undefined} onClick={()=>{switchTab(isLead);fail('')}}><Icon/>{name}</button>)}</nav>
+        {leads?<Leads form={form} edit={edit}/>:<>
+          <div className="tabs wide">{Object.entries(tasks).map(([key,name])=><button type="button" key={key} aria-pressed={key===mode} onClick={()=>{select(key);fail('')}}>{name}</button>)}</div>
+          {mode!=='listing'&&<Networks form={form} edit={edit}/>}
+          {mode!=='research'&&<div className={'row '+(mode==='campaign'?'equal':'single')}>
+            <Select name="营销目标" options={goals} value={form.focus} update={focus=>edit({focus})}/>
+            {mode==='campaign'&&<Select name="创意方向" options={methods} value={form.method} update={method=>edit({method})}/>}
+          </div>}
+          <Output form={form} kind={kind}/>
+          {mode==='campaign'&&<label className="withLeads"><input type="checkbox" checked={form.includeLeads} onChange={e=>edit({includeLeads:e.target.checked})}/>同时找最多 10 家客户并写开发信</label>}
+        </>}
+        <div className="submitArea">
+          {error&&<p className="warn" role="alert">{error}</p>}
           <div className="actions">
-            <button
-              className="plain"
-              onClick={() => {
-                markCopy(false)
-                review('')
-              }}
-            >
-              返回
-            </button>
-            <button
-              className="solid"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(preview)
-                  markCopy(false)
-                  review('')
-                  say(preview === sample ? '已复制示例' : '已复制，粘贴到豆包工作即可')
-                } catch {
-                  document.querySelector('dialog textarea')?.select()
-                  markCopy(true)
-                }
-              }}
-            >
-              <Copy size={16} />
-              复制内容
-            </button>
+            <button type="submit" className="primaryAction">{blocked?<><LoaderCircle className="spin"/>{working?'处理素材中':'正在提交'}</>:<>{action}<ArrowRight/></>}</button>
+            <button type="button" className="secondary" onClick={()=>sendOrView(true)}>预览任务</button>
           </div>
-        </Dialog>
-      )}
-      {showExample && (
-        <Dialog close={() => detail(false)} title={ref.name}>
-          <div className="notes">
-            <h3>{ref.brand} · 海外案例</h3>
-            <p>{ref.case}</p>
-            <button className="more" onClick={source}>
-              TikTok for Business 原文 <ArrowUpRight size={14} />
-            </button>
-            <h3>用在你的商品上</h3>
-            <p>{ref.try}</p>
-            <p className="muted">历史案例供选手法，近期热度会按商品和市场重新检索。</p>
-            <button className="solid full" onClick={choose}>
-              采用这个手法 <Check size={15} />
-            </button>
-          </div>
-        </Dialog>
-      )}
-    </div>
-  )
+          <small className="hint">{!hosted?'本地预览 · 在豆包工作中运行任务。':leads?'仅核对公开商务渠道，开发信只存草稿。':mode==='research'?'按需搜索公开原帖，找不到可靠数据时会标明缺口。':form.rows.length?'可预览任务并核对随附资料。仅生成待审稿。':briefTip}</small>
+        </div>
+      </fieldset>
+    </form>
+    {modal==='preview'&&preview&&<Dialog title={taskName} onClose={dismiss}>
+      <div className="overview"><b>{topic}</b><span>{markets[form.market]} · {form.rows.length?form.rows.length+' 份素材':'未带附件'}</span></div>
+      {preview.reason&&<p className="warn">{preview.reason}</p>}
+      {form.rows.length>0&&<p>{preview.checkExisting?'先检查已有会话或草稿是否附齐资料。只补充缺少的文件，避免重复提交。':preview.reason?'保存资料包，和任务文字一起添加到豆包工作。':preview.attachments[0]?.name==='product.zip'?'将随任务发送一份商品资料包。':'会把下列商品附件交给豆包。'}{form.rows.some(r=>r.kind==='video'||r.frame)?' 视频只附选帧。':''}</p>}
+      {form.rows.length>0&&<div className="names">{filesFor(form.rows).map((file,i)=><span key={i}>{form.rows.find(row=>row.dataURL===file.dataURL)?.name}</span>)}</div>}
+      <textarea className="message" readOnly aria-label="任务内容" ref={picker} value={preview.text}/>
+      <small className="hint">{warning||'不自动发信、提交表单或发布商品。'}</small>
+      <div className="actions dialogActions">
+        {form.rows.length>0&&<button type="button" className="secondary" disabled={saving} onClick={async()=>{busy(true);try{await downloadKit(form,api,hosted);warn('请在下载记录中查看商品资料包。')}catch(e){warn(e.message)}finally{busy(false)}}}><Download/>保存资料包</button>}
+        <button type="button" className="secondary" onClick={copy}><Copy/>复制任务</button>
+        {!preview.reason&&<button type="button" disabled={waiting} className="primaryAction" onClick={()=>sendOrView(false)}>提交到豆包</button>}
+      </div>
+    </Dialog>}
+    {(modal==='reset'||modal==='rename')&&<Dialog title={modal==='reset'?'更换商品':'是否保留当前商品资料？'} onClose={dismiss}>
+      <p>{modal==='reset'?'切换到新商品将清空表单、附件和官网名单。原文件和历史项目会保留。':'如果仍是同一款商品，可保留图片、卖点和客户偏好继续编辑。'}</p>
+      <div className="actions dialogActions"><button type="button" className="secondary" onClick={dismiss}>取消</button>
+        {modal==='rename'&&<button type="button" className="secondary" onClick={()=>{dismiss();edit({product:nextName});requestAnimationFrame(()=>{field.current?.focus();nameOnFocus.current=''})}}>保留资料</button>}
+        <button type="button" className="primaryAction" onClick={()=>reset(modal==='rename'?nextName:'')}>换新商品</button></div>
+    </Dialog>}
+  </main>
 }

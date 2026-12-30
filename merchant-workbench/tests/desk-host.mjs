@@ -1,610 +1,533 @@
-// Standalone, offline desktop-host integration check. Run after building desk-build.
-// All traffic ends in Playwright route handlers. No real URLs or credentials are used.
+// Run "node tests/desk-host.mjs" after building desk-build/index.html.
+// Execute the actual inline app + SDK in jsdom. All host traffic stays in memory.
+// Layout, real media playback and native sandbox permissions require separate checks.
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { build } from 'esbuild'
-import { chromium } from '@playwright/test'
-import { buildTask, flows } from '../src/deskFlows.js'
-import { reachBrief } from '../src/reach.js'
-
-const dir = dirname(fileURLToPath(import.meta.url))
-const desk = resolve(dir, '../desk-build')
-const parent = 'https://host.test'
-const app = 'https://merchant.test'
-const testProduct = 'https://shop.example.org/products/linen-bag?color=blue'
-const policy = [
-  "default-src 'none'",
-  "connect-src 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-  "script-src 'unsafe-inline'",
-  "style-src 'unsafe-inline'",
-  'img-src data: blob:',
-  'media-src data: blob:',
-].join('; ')
-
-const hostCode = `
-import { AppBridge, PostMessageTransport } from '@modelcontextprotocol/ext-apps/app-bridge'
-import { EmptyResultSchema } from '@modelcontextprotocol/sdk/types.js'
+import { readFileSync } from 'node:fs'
+import { JSDOM, VirtualConsole } from 'jsdom'
+import { setTimeout as delay } from 'node:timers/promises'
+import { AppBridge } from '@modelcontextprotocol/ext-apps/app-bridge'
 import {
-  DoubaoListWorkbenchConversationsRequestSchema, DoubaoListWorkbenchArtifactsRequestSchema,
-  DoubaoDeepLinkRequestSchema, DoubaoSchemeRoute, toSchemeUrl,
+  DoubaoListWorkbenchConversationsRequestSchema,
+  DoubaoListWorkbenchArtifactsRequestSchema,
+  DoubaoDeepLinkRequestSchema,
+  DoubaoSchemeRoute,
+  toSchemeUrl,
 } from '@doubao-dev/doubao-mcp-extensions'
-const iframe = document.querySelector('iframe')
-const toolbar = {listConversations:{}, listArtifacts:{}}
-const capabilities = {message:{text:{},image:{}}}
-if (!location.search) capabilities.experimental = {'doubao/workbench':toolbar}
-const bridge = new AppBridge(null, {name:'OfflineDesktop', version:'1.0.0'}, capabilities, {
-  hostContext:{platform:'desktop',displayMode:'fullscreen',theme:'light'}
-})
-const source = {conversationId:'901', openLink:toSchemeUrl(DoubaoSchemeRoute.ChatPage, {conversation_id:'901'})}
-const events = window.events = []
-const span = performance.now.bind(performance)
-bridge.setRequestHandler(DoubaoListWorkbenchConversationsRequestSchema, ({params}) => {
-  events.push(['conversations',params])
-  return {items:[{...source,title:'咖啡器具测试项目',updatedAt:Date.now(),status:'in_progress'}]}
-})
-bridge.setRequestHandler(DoubaoListWorkbenchArtifactsRequestSchema, ({params}) => {
-  events.push(['artifacts',params])
-  const common={sourceConversation:source,type:'file',updatedAt:Date.now()}
-  return {items:[
-    {...common,artifactId:'1',name:'成片甲.mp4',file:{url:'https://forbidden.invalid/private.mp4'}},
-    {...common,artifactId:'2',state:'deleted',name:'已删除的附件.mp4'},
-    {...common,artifactId:'3',sourceConversation:null,name:'无来源附件.mp4'},
-  ]}
-})
-bridge.setRequestHandler(DoubaoDeepLinkRequestSchema, ({params}) => {
-  if(params.url !== source.openLink) throw Error('unexpected deep link')
-  events.push(['open',params.url])
-  return {}
-})
-bridge.onmessage = async message => {
-  events.push(['message',message])
-  return {_meta:{'doubao/message':{status:window.outcome}}}
+import sharp from 'sharp'
+import { unpackKit } from '../src/productKit.js'
+
+const html = readFileSync(new URL('../desk-build/index.html', import.meta.url), 'utf8')
+const source = {
+  conversationId: '901',
+  openLink: toSchemeUrl(DoubaoSchemeRoute.ChatPage, { conversation_id: '901' }),
 }
-bridge.oninitialized = () => {window.elapsed = span() - window.started}
-window.ping = () => bridge.request({method:'ping'}, EmptyResultSchema, {timeout:3000})
-bridge.connect(new PostMessageTransport(iframe.contentWindow,iframe.contentWindow)).then(()=>{
-  window.started = span()
-  iframe.src = '${app}/index.html'
-})
-`
-const host = await build({
-  stdin: { contents: hostCode, resolveDir: dir },
-  bundle: true,
-  write: false,
-  minify: true,
-  format: 'iife',
-  platform: 'browser',
-  logLevel: 'silent',
-})
-const assets = new Map([
-  [
-    parent + '/',
+const fixture = 'first party demo'
+const spec = new File([fixture], 'private-brief.txt', { type: 'text/plain' })
+const photo = async (name, background) =>
+  new File(
     [
-      'text/html',
-      '<!doctype html><style>body{margin:0}iframe{display:block;border:0;width:100%;height:100vh}</style><iframe sandbox="allow-scripts allow-forms" allow="clipboard-write"></iframe><script src="/host.js"></script>',
+      await sharp({ create: { width: 480, height: 360, channels: 3, background } })
+        .webp()
+        .toBuffer(),
     ],
-  ],
-  [parent + '/host.js', ['text/javascript', host.outputFiles[0].contents]],
-  [app + '/index.html', ['text/html; charset=utf-8', readFileSync(resolve(desk, 'index.html'))]],
-])
-const executable = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-const browser = await chromium.launch({
-  headless: true,
-  ...(existsSync(executable) ? { executablePath: executable } : {}),
-})
-const page = await browser.newPage({ viewport: { width: 1220, height: 810 }, serviceWorkers: 'block' })
-page.setDefaultTimeout(4500)
-const errors = []
-page.on('pageerror', (e) => errors.push(e.message))
-page.on('console', (m) => {
-  if (m.type() === 'error' && /Content Security Policy/i.test(m.text())) errors.push(m.text())
-})
-page.on('popup', () => errors.push('unexpected popup'))
-page.on('download', () => errors.push('unexpected download'))
-await page.route('**/*', async (route) => {
-  const url = new URL(route.request().url())
-  const key = url.origin + url.pathname
-  if (!assets.has(key) || route.request().method() !== 'GET') {
-    errors.push('unexpected network request: ' + key)
-    return route.abort('blockedbyclient')
-  }
-  const [contentType, body] = assets.get(key)
-  await route.fulfill({
-    contentType,
-    body: typeof body === 'string' ? body : Buffer.from(body),
-    headers:
-      url.origin === app ? { 'Content-Security-Policy': policy, 'Access-Control-Allow-Origin': '*' } : {},
-  })
-})
-const events = (kind) =>
-  page.evaluate((k) => window.events.filter(([name]) => name === k).map(([, data]) => data), kind)
-const button = (scope, name) => scope.getByRole('button', { name, exact: true })
-async function start(outcome, { tools = true } = {}) {
-  // Independent cold starts: do not bypass the page's live two-second send limit.
-  await page.goto(parent + '/' + (['submitted', 'explore'].includes(outcome) ? '' : '?no-lists'), {
-    waitUntil: 'domcontentloaded',
-  })
-  await page.waitForFunction(() => window.elapsed !== undefined, null, { timeout: 5000 })
-  const ms = await page.evaluate(() => window.elapsed)
-  assert.ok(ms < 5000, 'MCP initialization exceeded five seconds: ' + Math.round(ms))
-  await page.evaluate((status) => {
-    window.outcome = status
-    return window.ping()
-  }, outcome)
-  const frame = page.frames().find((f) => f.url() === app + '/index.html')
-  assert.ok(frame)
-  assert.equal(await frame.evaluate(() => window.origin), 'null', 'sandbox must have opaque origin')
-  await button(frame, '热门营销').waitFor()
-  if (tools) await button(frame, '更多工具').click()
-  await frame.getByLabel(tools ? '商品链接' : '商品名称或链接', { exact: true }).waitFor()
-  assert.deepEqual(await events('message'), [])
-  assert.deepEqual(await events('open'), [])
-  console.log('MCP handshake', outcome, Math.round(ms) + 'ms')
-  return frame
-}
-async function sendLink(frame, outcome) {
-  const input = frame.getByLabel('商品链接', { exact: true })
-  await input.fill(testProduct)
-  await button(frame, '开始制作').click()
-  const dialog = frame.getByRole('dialog')
-  const send = button(dialog, '发给豆包')
-  await send.waitFor()
-  assert.deepEqual(await events('message'), [], 'opening the form must never send a task')
-  await send.click()
-  const done = frame.getByText(/任务已交给豆包/)
-  if (outcome === 'submitted') {
-    await done.first().waitFor()
-    assert.equal(await dialog.count(), 0)
-  } else {
-    const message = dialog.getByRole('alert')
-    await message.waitFor()
-    assert.match(await message.innerText(), outcome === 'drafted' ? /草稿/ : /取消或拒绝/)
-    assert.equal(await done.count(), 0, 'a draft or cancellation was shown as successful')
-    assert.ok(await send.isEnabled())
-    await button(dialog, '关闭').click()
-  }
-  await button(frame.getByRole('navigation'), '我的项目').click()
-  assert.equal(
-    await frame.getByText('本次已提交的任务', { exact: true }).count(),
-    outcome === 'submitted' ? 1 : 0,
-    'the project log must reflect only actual submission',
+    name,
+    { type: 'image/webp' },
   )
-  const messages = await events('message')
-  assert.equal(messages.length, 1)
-  assert.equal(messages[0].role, 'user')
-  assert.deepEqual(messages[0].content, [{ type: 'text', text: buildTask('film', { product: testProduct }) }])
-  assert.match(messages[0].content[0].text, /Blender/)
-  assert.match(messages[0].content[0].text, /TikTok 与 YouTube Shorts/)
-}
-async function explore(frame) {
-  await frame.evaluate(() => Promise.all(Array.from(document.images, (image) => image.decode())))
-  for (const width of [1280, 930, 620, 390]) {
-    await page.setViewportSize({ width, height: 810 })
-    await frame.evaluate(
-      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-    )
-    const overflow = await frame.evaluate(() => document.documentElement.scrollWidth - innerWidth)
-    assert.ok(overflow <= 1, '页面横向溢出 ' + width + 'px')
+const front = await photo('front.webp', 'teal')
+const detail = await photo('detail.webp', 'orange')
+
+// jsdom has no image decoder or canvas. Our WebP fixtures fit the size limit,
+// so supply decoded dimensions and pass the original bytes through the canvas.
+function media(w) {
+  const blobs = new Map()
+  let serial = 0
+  w.URL.createObjectURL = (blob) => {
+    const url = 'blob:local-' + serial++
+    blobs.set(url, blob)
+    return url
   }
-  await page.setViewportSize({ width: 1220, height: 810 })
-  const dialog = frame.getByRole('dialog')
-  const close = () => button(dialog, '关闭').click()
-  const navigate = (name) => button(frame.getByRole('navigation'), name).click()
-  const input = frame.getByLabel('商品链接', { exact: true })
-  await button(frame, '开始制作').click()
-  await frame.getByRole('alert').waitFor()
-  await input.fill('https://shop.example.org/private?token=test')
-  await button(frame, '开始制作').click()
-  await button(dialog, '发给豆包').click()
-  await dialog.getByRole('alert').waitFor()
-  assert.equal(await dialog.locator('textarea[readonly]').count(), 0)
-  await close()
-  await input.fill(testProduct)
-  for (const flow of flows.slice(1)) {
-    await button(frame, flow.title).click()
-    assert.equal(await dialog.getAttribute('aria-label'), flow.title)
-    assert.equal(await dialog.getByLabel('本次商品').inputValue(), testProduct)
-    await button(dialog, '发给豆包').waitFor()
-    await close()
+  w.URL.revokeObjectURL = (url) => blobs.delete(url)
+  const proto = w.HTMLImageElement.prototype
+  const src = Object.getOwnPropertyDescriptor(proto, 'src')
+  Object.defineProperty(proto, 'src', {
+    ...src,
+    set(url) {
+      if (!blobs.has(url)) return src.set.call(this, url)
+      blobs
+        .get(url)
+        .arrayBuffer()
+        .then(async (buf) => {
+          const bytes = Buffer.from(buf)
+          const { width, height, format } = await sharp(bytes).metadata()
+          Object.defineProperties(this, { naturalWidth: { value: width }, naturalHeight: { value: height } })
+          this.encoded = 'data:image/' + format + ';base64,' + bytes.toString('base64')
+          this.onload()
+        })
+        .catch(() => this.onerror?.())
+    },
+  })
+  w.HTMLCanvasElement.prototype.getContext = function () {
+    return {
+      drawImage: (el) => {
+        this.encoded = el.encoded
+      },
+    }
   }
-  await frame.getByRole('button', { name: /看样片/ }).click()
-  const sample = dialog.getByLabel('水壶样片')
-  await frame.waitForFunction(() => document.querySelector('video')?.currentTime > 0)
-  assert.ok(
-    await sample.evaluate(
-      (v) =>
-        v.muted &&
-        v.videoWidth > 0 &&
-        v.videoHeight > v.videoWidth &&
-        v.currentSrc.startsWith('data:video/mp4'),
-    ),
-  )
-  await close()
-  await button(frame, '预览高空俯冲').click()
-  await button(dialog, '用这个创意').click()
-  await dialog.getByLabel('创意方向').waitFor()
-  assert.ok(await dialog.getByLabel('创意方向').inputValue())
-  assert.equal(await button(dialog, '开场选用高空俯冲').getAttribute('aria-pressed'), 'true')
-  for (const width of [320, 390, 540, 1220]) {
-    await page.setViewportSize({ width, height: 740 })
-    assert.equal(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true)
+  w.HTMLCanvasElement.prototype.toDataURL = function () {
+    return this.encoded
   }
-  await button(dialog, '开场选用飞车破空').click()
-  assert.match(await dialog.getByLabel('创意方向').inputValue(), /飞车/)
-  await button(dialog, '开场选用自动').click()
-  assert.equal(await dialog.getByLabel('创意方向').inputValue(), '')
-  await close()
-  await navigate('灵感库')
-  await page.setViewportSize({ width: 320, height: 600 })
-  assert.ok(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
-  await page.setViewportSize({ width: 1220, height: 810 })
-  await button(frame, '数码配件').click()
-  await button(frame, '预览精准着陆').click()
-  await button(dialog, '用这个创意').waitFor()
-  await close()
-  await navigate('运营日历')
-  await button(frame, '下一周').click()
-  const detail = frame.locator('.dayDetail')
-  let selected
-  for (let i = 0; i < 7; i++) {
-    await frame.locator('.weekList .line').nth(i).click()
-    selected = (await detail.locator('.minor').innerText()).slice(0, 10)
-    const action = await detail.locator('h2').innerText()
-    await detail.locator('.solid').click()
-    await button(dialog, '复制任务').click()
-    const task = await dialog.locator('.copyReady textarea').first().inputValue()
-    assert.ok(task.includes(selected) && task.includes(action), action + ' 未带入日期或任务')
-    await close()
-  }
-  await button(frame, '生成商品排期').click()
-  assert.equal(await dialog.locator('input[type=date]').inputValue(), selected)
-  await close()
-  await button(frame, '沿用成片排期').click()
-  await button(dialog, '接着排七天').click()
-  assert.equal(await dialog.getByLabel('七天排期首日').inputValue(), selected)
-  await close()
-  await navigate('创作台')
-  await button(frame, '广告创意').click()
-  await button(dialog, '复制任务').click()
-  assert.doesNotMatch(await dialog.locator('.copyReady textarea').first().inputValue(), /运营日历 · 当地/)
-  await close()
-  await navigate('我的项目')
-  await button(frame, '改片与排期 咖啡器具测试项目').click()
-  const hook = dialog.getByLabel('开场字幕', { exact: true })
-  await hook.fill('只改这个')
-  await dialog.getByRole('alert').waitFor()
-  assert.ok(await button(dialog, '复制修改要求').isDisabled())
-  await hook.fill('Ready to brew?')
-  await button(dialog, 'YouTube Shorts').click()
-  assert.equal(await hook.inputValue(), '')
-  await button(dialog, 'TikTok').click()
-  assert.equal(await hook.inputValue(), 'Ready to brew?')
-  await button(dialog, '仅改期').click()
-  await dialog.getByLabel('七天排期首日').fill('2027-01-04')
-  await dialog.getByText('预览修改要求').click()
-  assert.doesNotMatch(await dialog.innerText(), /Ready to brew/)
-  assert.match(await dialog.innerText(), /2027-01-04/)
-  await button(dialog, '复制修改要求').click()
-  await button(dialog, '打开原会话').click()
-  await close()
-  await frame.getByText('咖啡器具测试项目', { exact: true }).click()
-  await button(frame, '素材与成片').click()
-  await frame.getByText('成片甲.mp4', { exact: true }).waitFor()
-  assert.equal(await frame.getByText(/已删除的附件|无来源附件/).count(), 0)
-  await frame.getByLabel('搜索当前列表').fill('不存在的文件')
-  await button(frame, '清除搜索').click()
-  await frame.getByText('成片甲.mp4', { exact: true }).click()
-  await page.waitForFunction(() => window.events.filter(([k]) => k === 'open').length === 3)
-  assert.deepEqual(await events('open'), Array(3).fill('sslocal://flow/chat/chat_page?conversation_id=901'))
-  assert.ok((await events('artifacts')).length)
-  assert.ok((await events('conversations')).length)
-  assert.deepEqual(await events('message'), [])
-}
-async function switchProduct(frame) {
-  const input = frame.getByLabel('商品链接', { exact: true })
-  const dialog = frame.getByRole('dialog')
-  await input.fill(testProduct)
-  await button(frame, '数据复盘').click()
-  await dialog.getByLabel('汇总数据').fill('访问 7986 次')
-  await button(dialog, '关闭').click()
-  await button(frame, '开始制作').click()
-  await dialog.getByLabel('目标平台').selectOption('YouTube Shorts')
-  await dialog.locator('input[type=file]').setInputFiles(resolve(dir, '../data/thumbnails/hero.png'))
-  await dialog.locator('.pic').waitFor()
-  assert.equal(await dialog.getByLabel('目标平台').inputValue(), 'YouTube Shorts')
-  await button(dialog, '关闭').click()
-  await button(frame, '清空商品链接').click()
-  const other = 'https://shop.example.org/products/other?variant=8'
-  await input.fill(other)
-  await button(frame, '数据复盘').click()
-  assert.equal(await dialog.getByLabel('汇总数据').inputValue(), '')
-  await button(dialog, '关闭').click()
-  await button(frame, '开始制作').click()
-  assert.equal(await dialog.locator('.pic').count(), 0)
-  await button(dialog, '发给豆包').click()
-  await frame
-    .getByText(/任务已交给豆包/)
-    .first()
-    .waitFor()
-  assert.deepEqual((await events('message'))[0].content, [
-    { type: 'text', text: buildTask('film', { product: other }) },
-  ])
-}
-async function sendPhoto(frame) {
-  const dialog = frame.getByRole('dialog')
-  await frame.locator('.hero input[type=file]').setInputFiles(resolve(dir, '../data/thumbnails/hero.png'))
-  await dialog.locator('.pic').waitFor()
-  await dialog.getByLabel('目标平台').selectOption('YouTube Shorts')
-  const scene = dialog.getByLabel('创意方向')
-  await scene.fill('x'.repeat(241))
-  await button(dialog, '发给豆包').click()
-  assert.match(await dialog.getByRole('alert').innerText(), /240/)
-  assert.deepEqual(await events('message'), [])
-  await scene.fill('缓慢推进')
-  const link = dialog.getByLabel('本次商品')
-  await link.pressSequentially(testProduct)
-  assert.equal(await dialog.locator('.pic').count(), 1)
-  assert.equal(await scene.inputValue(), '缓慢推进')
-  await link.fill('https://shop.example.org/products/another')
-  assert.equal(await dialog.locator('.pic').count(), 0)
-  assert.equal(await scene.inputValue(), '')
-  await link.fill('')
-  await dialog.locator('input[type=file]').setInputFiles(resolve(dir, '../data/thumbnails/hero.png'))
-  await dialog.locator('.pic').waitFor()
-  await button(dialog, '发给豆包').click()
-  await frame
-    .getByText(/任务已交给豆包/)
-    .first()
-    .waitFor()
-  const [text, image] = (await events('message'))[0].content
-  assert.match(text.text, /优先预览 YouTube Shorts/)
-  assert.equal(image.type, 'image')
 }
 
-// Exercise the native MCP transport from the new landing page. Previewing a
-// brief or selecting an example must not open a site or submit a request.
-async function reachPage(status = 'submitted') {
-  const frame = await start(status, { tools: false })
-  assert.equal(await button(frame, '热门营销').getAttribute('aria-current'), 'page')
-  assert.equal(await button(frame, '开始制作').count(), 0)
-  return frame
-}
-async function checkReachWidths(frame) {
-  for (const width of [920, 620, 390, 320, 1220]) {
-    await page.setViewportSize({ width, height: 810 })
-    const overflow = await frame.evaluate(() => {
-      const html = document.documentElement
-      const fieldset = document.querySelector('form fieldset')
-      return Math.max(html.scrollWidth - innerWidth, fieldset.scrollWidth - fieldset.clientWidth)
-    })
-    assert.ok(overflow <= 1, '首页表单横向溢出 ' + width + 'px')
-  }
-}
-async function assertReachSubmission(frame, request, title) {
-  await frame.locator('.latestBrief').waitFor()
-  assert.equal(await frame.locator('.latestBrief b').innerText(), title)
-  assert.equal(await frame.locator('.latestBrief small').textContent(), request.product)
-  const messages = await events('message')
-  assert.equal(messages.length, 1)
-  assert.equal(messages[0].role, 'user')
-  assert.deepEqual(messages[0].content, [{ type: 'text', text: reachBrief(request) }])
-  assert.deepEqual(await events('open'), [])
-  await button(frame.locator('header'), '我的项目').click()
-  const row = frame.locator('.session .recentRow')
-  await row.waitFor()
-  assert.equal(await row.count(), 1)
-  assert.ok((await row.innerText()).includes(request.product))
-  assert.ok((await row.innerText()).includes(title))
-}
-async function campaign() {
-  const frame = await reachPage()
-  const submit = frame.locator('form button[type=submit]')
-  const product = frame.getByLabel('商品名称或链接', { exact: true })
-  await submit.click()
-  await frame.getByRole('alert').waitFor()
-  await product.fill('https://shop.example.org/private?token=test')
-  await submit.click()
-  await frame.getByRole('alert').waitFor()
-  await product.fill(testProduct)
-  await frame.getByLabel('目标市场').selectOption('DE')
-  await frame.getByLabel('参考平台').selectOption('YouTube Shorts')
-  await frame.getByLabel('时间范围').selectOption('7')
-  await button(frame, '下一个案例').click()
-  await button(frame, '看案例拆解').click()
-  const dialog = frame.getByRole('dialog')
-  await button(dialog, '采用这个手法').click()
-  assert.equal(await frame.getByLabel('营销手法').inputValue(), 'demo')
-  const pitch = '可拆肩带'
-  await frame.getByLabel('商品卖点').fill(pitch)
-  await checkReachWidths(frame)
-  assert.deepEqual(await events('message'), [])
-  await submit.click()
-  await assertReachSubmission(
-    frame,
+async function run(
+  name,
+  test,
+  { status = 'submitted', message = { text: {}, image: {}, resource: {} }, standalone = false } = {},
+) {
+  const events = { messages: [], downloads: [], opens: [], copies: [], history: [], errors: [] }
+  const host = new JSDOM('', { url: 'https://host.test/' })
+  const bridge = new AppBridge(
+    null,
+    { name: 'OfflineDesktop', version: '1.0.0' },
     {
-      kind: 'campaign',
-      product: testProduct,
-      market: 'DE',
-      platform: 'YouTube Shorts',
-      days: 7,
-      method: 'demo',
-      pitch,
+      message,
+      downloadFile: {},
+      experimental: { 'doubao/workbench': { listConversations: {}, listArtifacts: {} } },
     },
-    '热门营销 · 横竖视频与图文',
+    { hostContext: { platform: 'desktop', displayMode: 'fullscreen', theme: 'light' } },
   )
-}
-const combineLeads = (frame) =>
-  frame.getByRole('checkbox', { name: '同时找最多 10 家客户并写开发信', exact: true })
-async function campaignWithLeads() {
-  const frame = await reachPage()
-  const product = '折叠露营灯'
-  const pitch = '可折叠提手'
-  await button(frame, '客户开发').click()
-  await frame.getByLabel('商品名称或链接', { exact: true }).fill(product)
-  await frame.getByLabel('目标市场').selectOption('GB')
-  await frame.getByLabel('目标客户').fill('原名单专用渠道')
-  await frame.getByRole('button', { name: /品牌与卖点/ }).click()
-  await frame.getByLabel('品牌', { exact: true }).fill('PriorBrand')
-  await frame.getByLabel('商品卖点').fill(pitch)
-  await button(frame, '已有客户官网').click()
-  await frame.getByLabel('客户官网名单').fill('prior.example.org')
-  await button(frame, '热门营销').click()
-  assert.equal(await frame.getByLabel('商品名称或链接', { exact: true }).inputValue(), product)
-  assert.equal(await frame.getByLabel('目标市场').inputValue(), 'GB')
-  await button(frame, '只查 Reddit').click()
-  const combined = combineLeads(frame)
-  assert.equal(await combined.isChecked(), false)
-  await combined.check()
-  await button(frame, '生成素材并开发客户').waitFor()
-  await combined.uncheck()
-  await button(frame, '生成横竖视频和图文').waitFor()
-  await combined.check()
-  assert.deepEqual(await events('message'), [])
-  await button(frame, '生成素材并开发客户').click()
-  await assertReachSubmission(
-    frame,
-    { kind: 'campaign', product, pitch, market: 'GB', platform: 'Reddit', includeLeads: true },
-    '营销素材与客户开发',
-  )
-  const text = (await events('message'))[0].content[0].text
-  for (const term of ['--playbooks', '--bundle', '--prospects', '最多 10 家', '打开客户.html', pitch])
-    assert.ok(text.includes(term), '合并任务缺少 ' + term)
-  assert.doesNotMatch(text, /原名单专用渠道|PriorBrand|prior\.example\.org/)
-}
-async function research() {
-  const frame = await reachPage()
-  const product = '户外折叠水壶'
-  await frame.getByLabel('商品名称或链接', { exact: true }).fill(product)
-  await frame.getByLabel('目标市场').selectOption('JP')
-  await frame.getByLabel('参考平台').selectOption('TikTok')
-  await frame.getByLabel('时间范围').selectOption('90')
-  // Research remains a separate action even while the combined task is selected.
-  await combineLeads(frame).check()
-  await button(frame, '只查热点').click()
-  await assertReachSubmission(
-    frame,
-    { kind: 'research', product, market: 'JP', platform: 'TikTok', days: 90 },
-    '海外热点调研',
-  )
-  const text = (await events('message'))[0].content[0].text
-  assert.match(text, /--playbooks/)
-  assert.doesNotMatch(text, /--campaign|--bundle|--url|--prospects|同步客户开发/)
-}
-async function leads() {
-  const frame = await reachPage()
-  const fields = {
-    kind: 'leads',
-    product: '户外折叠水壶',
-    market: 'GB',
-    audience: '英国徒步装备批发商',
-    brand: 'Aster',
-    pitch: '有可拆提环',
-    sites: 'www.north.example.org\nhttps://north.example.org/contact\ntrail.example.org',
+  let ready = false,
+    w
+  bridge.oninitialized = () => {
+    ready = true
   }
-  await button(frame, '客户开发').click()
-  await frame.getByLabel('商品名称或链接').fill(fields.product)
-  await frame.getByLabel('目标市场').selectOption(fields.market)
-  await frame.getByLabel('目标客户').fill(fields.audience)
-  await frame.getByLabel('企业数量').selectOption('25')
-  await frame.getByRole('button', { name: /品牌与卖点/ }).click()
-  await frame.getByLabel('品牌', { exact: true }).fill(fields.brand)
-  await frame.getByLabel('商品卖点').fill(fields.pitch)
-  await button(frame, '已有客户官网').click()
-  const submit = button(frame, '找客户并写开发信')
-  const list = frame.getByLabel('客户官网名单')
-  await submit.click()
-  await frame.getByRole('alert').waitFor()
-  await list.fill('http://localhost')
-  await submit.click()
-  await frame.getByRole('alert').waitFor()
-  await list.fill(fields.sites)
-  await frame.getByText('已识别 2 家企业').waitFor()
-  await checkReachWidths(frame)
-  const preview = async (expected) => {
-    await button(frame, '预览任务').click()
-    const dialog = frame.getByRole('dialog')
-    assert.equal(await dialog.getByLabel('任务正文').inputValue(), reachBrief(expected))
-    await button(dialog, '返回').click()
-    assert.deepEqual(await events('message'), [])
+  bridge.onmessage = async (params) => {
+    events.messages.push(params)
+    return { _meta: { 'doubao/message': { status, conversationId: source.conversationId } } }
   }
-  await preview(fields)
-  // Closing the list selects an independent market search. Hidden URLs must not leak.
-  await button(frame, '已有客户官网').click()
-  const marketOnly = { ...fields, sites: '', amount: 25 }
-  await preview(marketOnly)
-  await button(frame, '热门营销').click()
-  await button(frame, '客户开发').click()
-  assert.equal(await button(frame, '已有客户官网').getAttribute('aria-expanded'), 'false')
-  assert.equal(await list.isVisible(), false)
-  assert.equal(await frame.getByLabel('企业数量').inputValue(), '25')
-  await preview(marketOnly)
-  await button(frame, '已有客户官网').click()
-  assert.equal(await list.inputValue(), fields.sites)
-  await submit.click()
-  await assertReachSubmission(frame, fields, '开发客户')
-  await button(frame, '返回营销首页').click()
-  await frame.getByLabel('商品名称或链接').fill('露营灯')
-  assert.equal(await button(frame, '已有客户官网').getAttribute('aria-expanded'), 'false')
-  await button(frame, '已有客户官网').click()
-  assert.equal(await list.inputValue(), '')
-  assert.equal(await frame.getByLabel('目标客户').inputValue(), '')
-  await frame.getByRole('button', { name: /品牌与卖点/ }).click()
-  assert.equal(await frame.getByLabel('品牌', { exact: true }).inputValue(), '')
-  assert.equal(await frame.getByLabel('商品卖点').inputValue(), '')
-  assert.equal((await events('message')).length, 1)
-}
-async function unsubmittedReach(status) {
-  const frame = await reachPage(status)
-  await frame.getByLabel('商品名称或链接', { exact: true }).fill(testProduct)
-  await button(frame, '只查热点').click()
-  const alert = frame.getByRole('alert')
-  await alert.waitFor()
-  assert.match(await alert.innerText(), status === 'drafted' ? /草稿/ : /取消或拒绝/)
-  assert.equal((await events('message')).length, 1)
-  assert.equal(await frame.locator('.latestBrief').count(), 0)
-  await button(frame, '我的项目').click()
-  assert.equal(await frame.locator('.session .recentRow').count(), 0)
-}
-try {
-  const byName = await reachPage()
-  await byName.getByLabel('商品名称或链接', { exact: true }).fill('暴力风扇')
-  await button(byName, '生成横竖视频和图文').click()
-  await assertReachSubmission(byName, { kind: 'campaign', product: '暴力风扇' }, '热门营销 · 横竖视频与图文')
-  await campaign()
-  await campaignWithLeads()
-  await research()
-  await leads()
-  for (const status of ['drafted', 'cancelled']) await unsubmittedReach(status)
-  await explore(await start('explore'))
-  await switchProduct(await start('submitted'))
-  await sendPhoto(await start('submitted'))
-  const styled = await start('submitted')
-  await styled.getByLabel('商品链接', { exact: true }).fill(testProduct)
-  await button(styled, '预览飞车破空').click()
-  await button(styled, '用这个创意').click()
-  await button(styled, '发给豆包').click()
-  await styled
-    .getByText(/任务已交给豆包/)
-    .first()
-    .waitFor()
-  assert.match((await events('message'))[0].content[0].text, /--style drift/)
-  await sendLink(await start('submitted'), 'submitted')
-  for (const outcome of ['cancelled', 'drafted']) {
-    await sendLink(await start(outcome), outcome)
-    assert.deepEqual(await events('conversations'), [])
-    assert.deepEqual(await events('artifacts'), [])
+  bridge.ondownloadfile = async ({ contents }) => {
+    events.downloads.push(...contents)
+    return {}
   }
-  assert.deepEqual(errors, [])
-  console.log(
-    'PASS desk host / sandbox / campaign / campaign with leads / research only / leads / previews / responsive / tools / storyboard / movie / calendar / projects / confirmed task / cancellation / draft',
+  bridge.setRequestHandler(DoubaoDeepLinkRequestSchema, ({ params }) => {
+    events.opens.push(params.url)
+    return {}
+  })
+  bridge.setRequestHandler(DoubaoListWorkbenchConversationsRequestSchema, ({ params }) => {
+    events.history.push(params)
+    if (events.failRefresh) throw Error('offline fixture')
+    return params.cursor
+      ? { items: [] }
+      : {
+          items: [{ ...source, title: '咖啡器具测试项目', updatedAt: Date.now(), status: 'in_progress' }],
+          nextCursor: 'next',
+        }
+  })
+  bridge.setRequestHandler(DoubaoListWorkbenchArtifactsRequestSchema, () => {
+    const common = { sourceConversation: source, type: 'file', updatedAt: Date.now() }
+    return {
+      items: [
+        {
+          ...common,
+          artifactId: '1',
+          name: '成片甲.mp4',
+          file: { url: 'https://forbidden.invalid/private.mp4' },
+        },
+        { ...common, artifactId: '2', state: 'deleted', name: '已删除的附件.mp4' },
+        { ...common, artifactId: '3', sourceConversation: null, name: '无来源附件.mp4' },
+      ],
+    }
+  })
+  // Keep the SDK's source checks intact, replacing only the parent's message transport.
+  const transport = {
+    async start() {},
+    async close() {},
+    async send(data) {
+      queueMicrotask(() =>
+        w.dispatchEvent(
+          new w.MessageEvent('message', {
+            source: host.window,
+            origin: host.window.origin,
+            data: structuredClone(data),
+          }),
+        ),
+      )
+    },
+  }
+  await bridge.connect(transport)
+  host.window.postMessage = (data) => queueMicrotask(() => transport.onmessage(structuredClone(data)))
+  const output = new VirtualConsole()
+  output.on('jsdomError', (e) => events.errors.push(e.detail || e))
+  const dom = new JSDOM(html, {
+    runScripts: 'dangerously',
+    pretendToBeVisual: true,
+    virtualConsole: output,
+    beforeParse(win) {
+      w = win
+      if (!standalone) Object.defineProperty(w, 'parent', { value: host.window })
+      Object.assign(w, { TextEncoder, TextDecoder, structuredClone, File, Blob })
+      w.HTMLDialogElement.prototype.showModal = function () {
+        this.open = true
+      }
+      w.HTMLDialogElement.prototype.close = function () {
+        this.open = false
+      }
+      w.navigator.clipboard = {
+        async writeText(text) {
+          events.copies.push(text)
+        },
+      }
+      const block = () => {
+        events.errors.push(Error('unexpected external operation'))
+        throw events.errors.at(-1)
+      }
+      w.fetch = w.open = w.XMLHttpRequest = w.WebSocket = block
+      media(w)
+    },
+  })
+  const doc = w.document
+  const get = (selector) => doc.querySelector(selector)
+  const all = (selector) => Array.from(doc.querySelectorAll(selector))
+  const text = () => get('#desk').textContent
+  const until = async (fn, description = 'DOM update') => {
+    for (let i = 0; i < 200; i++) {
+      if (events.errors.length) throw events.errors[0]
+      if (fn()) return
+      await delay(10)
+    }
+    throw Error(name + ' / ' + description + ' timed out: ' + text().slice(-500))
+  }
+  const button = (label) =>
+    all('button').find((b) => (b.getAttribute('aria-label') || b.textContent.trim()) === label)
+  async function click(label) {
+    const b = typeof label === 'string' ? button(label) : label
+    assert.ok(b && !b.matches(':disabled'), 'Missing or disabled: ' + label + ' / ' + text().slice(-300))
+    b.focus()
+    b.click()
+    await delay(0)
+  }
+  const field = (label) => get('[aria-label="' + label + '"]')
+  async function fill(label, value) {
+    const el = field(label)
+    assert.ok(el && !el.matches(':disabled'), 'Missing field: ' + label)
+    el.focus()
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, value)
+    el.dispatchEvent(new w.Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
+    await delay(0)
+  }
+  async function upload(files, drop = false) {
+    const el = drop ? get('.assets') : field('添加商品素材')
+    const event = new w.Event(drop ? 'drop' : 'change', { bubbles: true, cancelable: true })
+    if (drop) event.dataTransfer = { files, types: ['Files'] }
+    else Object.defineProperty(el, 'files', { value: files, configurable: true })
+    el.dispatchEvent(event)
+    await delay(0)
+    await until(() => !get('fieldset').disabled, 'material processing')
+  }
+  async function preview() {
+    await click('预览任务')
+    await until(() => get('dialog[open] .message'), 'preview')
+    assert.equal(events.messages.length, 0)
+    return field('任务内容').value
+  }
+  async function receipt(title) {
+    await until(() => get('.receipt'), 'receipt')
+    assert.ok(get('.receipt').textContent.includes(title))
+    assert.equal(events.messages.length, 1)
+    assert.equal(events.messages[0].role, 'user')
+    assert.deepEqual(events.opens, [])
+    return events.messages[0].content
+  }
+  try {
+    await until(() => button('生成推广素材') && (standalone || ready), 'SDK handshake / first render')
+    await delay(10)
+    assert.equal(events.messages.length, 0)
+    await test({ events, get, all, text, until, button, click, field, fill, upload, preview, receipt })
+    assert.deepEqual(events.errors, [])
+    console.log('PASS', name)
+  } finally {
+    await bridge.close()
+    dom.window.close()
+    host.window.close()
+  }
+}
+
+const product = '商品名称或链接'
+const brief = (text) => JSON.parse(text.split('\n').at(-1))
+
+await run(
+  'validation, concept, receipt and history',
+  async ({ get, click, fill, text, receipt, events, until, button }) => {
+    for (const invalid of ['', 'https://shop.example.org/private?token=test']) {
+      await fill(product, invalid)
+      await click('生成推广素材')
+      assert.ok(get('[role=alert]'))
+      assert.equal(events.messages.length, 0)
+    }
+    await fill(product, '暴力风扇')
+    await click('生成推广素材')
+    const [task] = await receipt('商品全套推广')
+    assert.match(task.text, /--concept jetfan/)
+    assert.match(task.text, /--bundle/)
+    assert.equal(brief(task.text).参考平台.length, 6)
+    await click('查看进度')
+    await until(() => events.opens.length === 1)
+    await click('我的项目')
+    await until(() => button('加载更多'))
+    await click('加载更多')
+    await until(() => !button('加载更多'))
+    assert.equal(events.history.at(-1).cursor, 'next')
+    events.failRefresh = true
+    await click('刷新')
+    await until(() => text().includes('读取失败'))
+    assert.match(text(), /咖啡器具测试项目/)
+    await click('素材与成片')
+    await until(() => text().includes('成片甲.mp4'))
+    assert.doesNotMatch(text(), /已删除的附件|无来源附件/)
+    await fill('搜索项目', '不存在')
+    assert.match(text(), /没有匹配/)
+    await fill('搜索项目', '成片')
+    await click(get('.projectRows button'))
+    await until(() => events.opens.length === 2)
+    assert.deepEqual(events.opens, [source.openLink, source.openLink])
+  },
+)
+
+await run(
+  'uploads, role order, shared details, combined campaign',
+  async ({ get, field, fill, click, upload, preview, receipt, text }) => {
+    await fill(product, '暴力风扇')
+    await fill('目标市场', 'DE')
+    await fill('商品卖点', '短吹嘴')
+    await click(get('.toggle'))
+    await fill('品牌或公司', 'North')
+    await fill('目标买家', '汽车美容店')
+    await fill('规格与供货条件', '黑色\n可拆卸')
+    await upload([new File(['invalid'], 'bad.pdf')])
+    assert.match(text(), /PDF 文件头无效/)
+    await upload([front, spec])
+    await upload([detail], true)
+    await upload([spec])
+    assert.match(text(), /已添加相同内容/)
+    await click('查看 detail.webp')
+    await click('设为主图')
+    assert.equal(get('.thumb img').alt, 'detail.webp')
+    await click('查看 front.webp')
+    await click('细节图')
+    await click('客户开发')
+    await click('已有官网名单')
+    await fill('客户官网名单', 'hidden.example.org')
+    await click('热门营销')
+    assert.equal(field('商品卖点').value, '短吹嘴')
+    await click('Reddit')
+    await click('YouTube')
+    await fill('时间范围', '7')
+    await fill('创意方向', 'problem')
+    await fill('营销目标', 'wholesale')
+    await click(get('.withLeads input'))
+    await click('只查热点')
+    const research = await preview()
+    assert.match(research, /--playbooks/)
+    assert.doesNotMatch(research, /--campaign|--listing|--prospects|hidden\.example/)
+    await click('关闭')
+    await click('上架文案')
+    const listing = await preview()
+    assert.match(listing, /--listing/)
+    assert.equal(brief(listing).营销目标, '批发询盘')
+    assert.doesNotMatch(listing, /--playbooks|--prospects|--campaign|hidden\.example/)
+    await click('关闭')
+    await click('全套推广')
+    const task = await preview()
+    const data = brief(task)
+    assert.deepEqual(data.参考平台, ['YouTube', 'Reddit'])
+    assert.equal(data.近几天, 7)
+    assert.equal(data.method, 'problem')
+    assert.equal(data.营销目标, '批发询盘')
+    assert.equal(data.商品资料, '黑色 可拆卸')
+    assert.equal(data.品牌, 'North')
+    assert.equal(data.目标买家, '汽车美容店')
+    assert.equal(data.同步客户开发, true)
+    assert.equal(data.商品卖点, '短吹嘴')
+    assert.deepEqual(
+      data.附件.map((i) => i.role),
+      ['product', 'detail', 'spec'],
+    )
+    assert.match(task, /--assets/)
+    assert.match(task, /--prospects/)
+    assert.doesNotMatch(task, /--concept|hidden\.example|private-brief/)
+    await click('提交到豆包')
+    const [job, a, b, doc] = await receipt('营销素材与客户开发')
+    assert.equal(job.text, task)
+    assert.equal(a.type, 'image')
+    assert.equal(a.data, Buffer.from(await detail.arrayBuffer()).toString('base64'))
+    assert.equal(b.data, Buffer.from(await front.arrayBuffer()).toString('base64'))
+    assert.equal(doc.resource.uri, 'attachment://workbench/3/spec-3.txt')
+    assert.equal(Buffer.from(doc.resource.blob, 'base64').toString(), fixture)
+  },
+)
+
+await run(
+  'sample, removal and new product isolation',
+  async ({ get, field, fill, click, all, until, preview, events }) => {
+    await click('试用示例')
+    await until(() => !get('fieldset').disabled, 'built-in sample')
+    assert.equal(all('.thumb').length, 3)
+    assert.match(field(product).value, /VELA/)
+    await click('移除 detail.webp')
+    assert.equal(all('.thumb').length, 2)
+    await click(get('.withLeads input'))
+    await fill(product, '折叠椅')
+    await click('换新商品')
+    assert.equal(get('.withLeads input').checked, false)
+    assert.equal(all('.thumb').length, 0)
+    const task = await preview()
+    assert.equal(brief(task).商品, '折叠椅')
+    assert.doesNotMatch(task, /VELA|--assets|--prospects|600 mL/)
+    assert.equal(events.messages.length, 0)
+  },
+)
+
+await run(
+  'website list, market mode, switching and submission',
+  async ({ fill, field, click, preview, receipt, events, get, text }) => {
+    await fill(product, '露营灯')
+    await click('客户开发')
+    await fill('目标客户', '户外零售商')
+    await fill('查找数量', '25')
+    await click('已有官网名单')
+    for (const invalid of ['', 'http://localhost']) {
+      await fill('客户官网名单', invalid)
+      await click('找客户并写开发信')
+      assert.ok(get('[role=alert]'))
+      assert.equal(events.messages.length, 0)
+    }
+    const sites = 'www.north.example.org\nhttps://north.example.org/contact\ntrail.example.org'
+    await fill('客户官网名单', sites)
+    assert.match(text(), /去重后 2 家企业/)
+    await click('按市场找客户')
+    await click('热门营销')
+    await click('客户开发')
+    assert.equal(field('客户官网名单'), null)
+    const market = brief(await preview())
+    assert.equal(market.最多企业数, 25)
+    assert.equal(market.指定官网, undefined)
+    await click('关闭')
+    await click('已有官网名单')
+    assert.equal(field('客户官网名单').value, sites)
+    await click('找客户并写开发信')
+    const [task] = await receipt('客户开发')
+    assert.match(task.text, /--prospects/)
+    assert.doesNotMatch(task.text, /--campaign|--listing|--playbooks/)
+    const data = brief(task.text)
+    assert.equal(data.最多企业数, undefined)
+    assert.deepEqual(data.指定官网, ['https://www.north.example.org/', 'https://trail.example.org/'])
+  },
+)
+
+await run(
+  'ZIP export and import, rename and reset',
+  async ({ events, get, field, click, fill, upload, until, all }) => {
+    await fill(product, '台灯')
+    await fill('目标市场', 'JP')
+    await fill('商品卖点', '折叠支架')
+    await upload([front, spec])
+    await click('保存资料包')
+    await until(() => events.downloads.length === 1 && !get('fieldset').disabled)
+    const saved = events.downloads[0].resource
+    assert.equal(saved.mimeType, 'application/zip')
+    const kit = new File([Buffer.from(saved.blob, 'base64')], 'product.zip', { type: saved.mimeType })
+    assert.equal((await unpackKit(kit)).files.length, 2)
+    await click('客户开发')
+    await click('已有官网名单')
+    await fill('客户官网名单', 'old.example.org')
+    await fill(product, '新名称')
+    await click('保留资料')
+    assert.equal(field('商品卖点').value, '折叠支架')
+    await upload([kit], true)
+    await click('取消')
+    assert.equal(field(product).value, '新名称')
+    await upload([kit], true)
+    await click('载入资料包')
+    assert.equal(field(product).value, '台灯')
+    assert.equal(all('.thumb').length, 2)
+    assert.equal(field('客户官网名单'), null)
+    await click('已有官网名单')
+    assert.equal(field('客户官网名单').value, '')
+    await click('更换商品')
+    await click('换新商品')
+    assert.equal(field(product).value, '')
+    assert.equal(field('目标市场').value, 'JP')
+    assert.equal(field('商品卖点').value, '')
+    assert.equal(all('.thumb').length, 0)
+    assert.equal(events.messages.length, 0)
+  },
+)
+
+await run(
+  'resource-only host packages a photo',
+  async ({ upload, click, receipt }) => {
+    await upload([front])
+    await click('生成推广素材')
+    const [task, zip] = await receipt('商品全套推广')
+    assert.match(task.text, /--assets/)
+    assert.equal(zip.resource.mimeType, 'application/zip')
+    const kit = await unpackKit(new Blob([Buffer.from(zip.resource.blob, 'base64')]))
+    assert.equal(kit.files[0].role, 'product')
+  },
+  { message: { text: {}, resource: {} } },
+)
+
+await run(
+  'attachment draft requires manual confirmation',
+  async ({ events, upload, click, button, get, until }) => {
+    await upload([front])
+    await click('生成推广素材')
+    await until(() => get('dialog[open] .warn'))
+    assert.match(get('dialog .warn').textContent, /草稿/)
+    assert.equal(button('提交到豆包'), undefined)
+    assert.equal(get('.receipt'), null)
+    await click('关闭')
+    assert.equal(events.messages.length, 1)
+    assert.equal(events.messages[0].content[1].type, 'image')
+    assert.ok(button('查看 front.webp'))
+  },
+  { status: 'drafted' },
+)
+
+for (const status of ['drafted', 'cancelled', 'unknown']) {
+  await run(
+    status + ' is not submission',
+    async ({ events, get, fill, click, until }) => {
+      await fill(product, '露营灯')
+      await click('上架文案')
+      await click('生成上架文案')
+      await until(() => get('[role=alert]'))
+      assert.match(
+        get('[role=alert]').textContent,
+        status === 'drafted' ? /草稿/ : status === 'cancelled' ? /取消或拒绝/ : /提交状态/,
+      )
+      assert.equal(get('.receipt'), null)
+      assert.equal(events.messages.length, 1)
+      assert.match(events.messages[0].content[0].text, /--listing/)
+    },
+    { status },
   )
-} catch (e) {
-  if (errors.length) console.error(errors.slice(0, 5))
-  throw e
-} finally {
-  await browser.close()
+}
+for (const standalone of [true, false]) {
+  await run(
+    standalone ? 'standalone preview' : 'text-only host fallback',
+    async ({ events, get, button, upload, click, fill, until }) => {
+      await fill(product, '户外水壶')
+      await upload([spec])
+      await click('只查热点')
+      await click('查找海外热点')
+      await until(() => get('dialog[open]'))
+      assert.ok(get('dialog .warn'))
+      assert.equal(button('提交到豆包'), undefined)
+      await click('复制任务')
+      assert.match(events.copies[0], /--playbooks/)
+      assert.equal(events.messages.length, 0)
+      assert.equal(get('.receipt'), null)
+    },
+    { standalone, message: { text: {} } },
+  )
 }

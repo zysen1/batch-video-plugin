@@ -233,6 +233,8 @@ def write(folder,p,trends,info):
     page+=f"<small>{escape(info['market'])}　 /　{escape(p.get('color',''))}　 /　{len(p['images'])} 张商品图</small><h1>{escape(p['name'])}</h1>"
     items=trends.get('items',[])
     ref=items[0] if items else None
+    if info.get('marketPack')=='上架与发布.html':
+        page+='<div class="links"><a href="上架与发布.html"><em>上架与发布 · 编辑文案</em></a><a href="上架与发布.txt">纯文字</a></div>'
     if campaign:
         if info.get('post')=='图文帖.html':
             page+='<div class="links"><a href="图文帖.html"><em>图文帖 · 编辑与下载</em></a><a href="图文帖.txt">纯文字</a></div>'
@@ -273,6 +275,8 @@ def write(folder,p,trends,info):
     if campaign:
         md+=['','　'.join(f'[{size} 营销图]({name})' for size,name in info['posters'].items()),
              '[营销方法和参考](campaign.json)　'+_markdown(info['evidence'])]
+    if info.get('marketPack')=='上架与发布.html':
+        md+=['','[编辑上架与发布文案](上架与发布.html)　[纯文字](上架与发布.txt)']
     if info.get('post')=='图文帖.html':md+=['','[图文帖与配图](图文帖.html)　[文字稿](图文帖.txt)']
     if info['model']:md+=['','[Blender](model/product.blend)　[GLB](model/product.glb)　[建模依据](model/recipe.json)']
     md+=['','[商品图来源](product.json)　[近期报道](trends.json)　[制作记录](report.json)','',info['disclosure']]

@@ -93,6 +93,11 @@ class NativePackageTests(unittest.TestCase):
         self.assertEqual(set(files),{'index.html'})
         self.assertLessEqual(sum(map(len,files.values())),1_300_000)
         self.assertIn(b'ui/initialize',files['index.html'])
+        html=files['index.html'].decode()
+        for label in ('更多工具','灵感库','水壶样片','自动剪片'):
+            self.assertNotIn(label,html)
+        for label in ('添加商品素材','客户开发','只查热点','上架文案','--assets'):
+            self.assertIn(label,html)
         self.assertIn(b'ui/notifications/initialized',files['index.html'])
         parser=package.Resources()
         parser.feed(files['index.html'].decode('utf-8'))
@@ -121,14 +126,14 @@ class NativePackageTests(unittest.TestCase):
         self.assertEqual(self.version,json.loads((self.root/'package.json').read_text())['version'])
         folder='skills/'+skill+'/scripts/'
         for f in ('runtime.py','catalog.py','reels.py','link_campaign.py','channels.py','review.py',
-                  'revise.py','signals.py','creatives.py','playbooks.py','prospects.py','start.sh','start.ps1','components.json','shape.py','jetfan.py'):
+                  'revise.py','signals.py','creatives.py','playbooks.py','prospects.py','market_pack.py','local_assets.py','listing_task.py','start.sh','start.ps1','components.json','shape.py','jetfan.py'):
             kind='blender' if f in ('shape.py','jetfan.py') else 'production'
             self.assertEqual((self.root/kind/f).read_bytes(),self.archive.read(folder+f),f)
         for name in self.archive.namelist():
             if name.endswith(('SKILL.md','manifest.json')):
                 names=set(re.findall(r'spotdesk-product-studio(?:-\d+)?',self.archive.read(name).decode()))
                 self.assertFalse(names-{skill},name)
-        self.assertEqual(sum(n.endswith('/SKILL.md') for n in self.archive.namelist()),8)
+        self.assertEqual(sum(n.endswith('/SKILL.md') for n in self.archive.namelist()),2)
         other='spotdesk-acquisition-'+self.version.replace('.','')
         self.assertEqual(self.actions[1]['action']['target']['name'],other)
         self.assertIn(other,self.config['additionalContext'])
