@@ -9,13 +9,17 @@ const markets={US:'美国',GB:'英国',DE:'德国',JP:'日本'}
 const goals={auto:'自动推荐',launch:'新品上架',convert:'促进购买',wholesale:'批发询盘'}
 const tasks={campaign:'全套推广',research:'只查热点',listing:'上架文案'}
 const labels={leads:'客户开发',research:'海外热点调研',campaign:'商品全套推广',listing:'上架与发布文案'}
-const defaults={product:'',market:'US',brandName:'',buyer:'',specs:'',pitch:'',rows:[],amount:10,audience:'',sites:'',listOpen:false,postLinks:'',networks:platforms,days:30,method:'auto',language:'en',focus:'auto',includeLeads:false}
+const defaults={product:'',market:'US',brandName:'',buyer:'',specs:'',pitch:'',rows:[],amount:25,onlyProduct:false,audience:'',sites:'',listOpen:false,postLinks:'',networks:platforms,days:30,method:'auto',language:'en',focus:'auto',includeLeads:false}
 const briefTip='只使用已核实的商品信息，生成后由你审核。'
 function Select({name,value,options,update,prefix}){
   return <label className="field"><span>{name}</span><span className="control">{prefix}<select aria-label={name} value={value} onChange={e=>update(e.target.value)}>{Object.entries(options).map(([v,label])=><option value={v} key={v}>{label}</option>)}</select><ChevronDown/></span></label>
 }
 function Toggle({title,open,onClick,children}){
   return <button type="button" className="toggle" aria-expanded={open} onClick={onClick}>{open?<ChevronDown/>:<ChevronRight/>}{title}<small>{children}</small></button>
+}
+function scopeFor(form,kind){
+  if(kind!=='leads'||form.listOpen||!form.onlyProduct)return form
+  return {...defaults,market:form.market,product:form.product,amount:form.amount}
 }
 function summary(form,kind){
   return reachBrief({...form,kind,method:kind==='campaign'?form.method:'auto',sites:kind==='leads'&&form.listOpen?form.sites:'',materials:manifestFor(form.rows,kind==='campaign')})
@@ -73,19 +77,22 @@ function Networks({form,edit}){
     {warning&&<p className="warn" role="alert">{warning}</p>}
     </div>
 }
-function Leads({form,edit}){
+function Leads({form,edit,hasInputs}){
   let message=''
   if(form.listOpen&&form.sites.trim())try{message='去重后 '+websites(form.sites).length+' 家企业'}catch(e){message=e.message}
   return <>
     <div className="tabs wide">
       {['按市场找客户','已有官网名单'].map((s,i)=><button type="button" key={s} aria-pressed={form.listOpen===!!i} onClick={()=>edit({listOpen:!!i})}>{s}</button>)}
     </div>
+    {!form.listOpen&&hasInputs&&<label className="withLeads">
+      <input type="checkbox" checked={!!form.onlyProduct} onChange={e=>edit({onlyProduct:e.target.checked})}/>只用品名和市场，忽略已有资料和偏好
+    </label>}
     <div className={form.listOpen?"row single":"row"}>
-      <label className="field grow"><span>目标客户</span><input aria-label="目标客户" value={form.audience} maxLength={180} placeholder="例如 汽车用品经销商" onChange={e=>edit({audience:e.target.value})}/></label>
-      {!form.listOpen&&<Select name="查找数量" options={Object.fromEntries(amounts.map(x=>[x,'最多 '+x+' 家']))} value={form.amount} update={v=>edit({amount:+v})}/>}
+      <label className="field grow"><span>目标客户</span><input aria-label="目标客户" value={form.onlyProduct&&!form.listOpen?'':form.audience} disabled={form.onlyProduct&&!form.listOpen} maxLength={180} placeholder="留空，按品类自动匹配" onChange={e=>edit({audience:e.target.value})}/></label>
+      {!form.listOpen&&<Select name="查找数量" options={Object.fromEntries(amounts.map(x=>[x,'目标 '+x+' 家']))} value={form.amount} update={v=>edit({amount:+v})}/>}
     </div>
     {form.listOpen&&<label className="field"><span>企业官网</span><textarea rows="4" aria-label="客户官网名单" placeholder="每行一个官网，最多 50 家。只核对名单中的企业。" value={form.sites} onChange={e=>edit({sites:e.target.value})}/><small>{message||'请粘贴公开企业官网，不填个人邮箱。'}</small></label>}
-    {form.listOpen?<p className="leadSummary"><Mail/>用豆包浏览器核实采购入口，留存来源，生成跟进草稿。</p>:<div className="leadList">{[[Search,'筛选渠道','核对当地经销商的在售商品和匹配理由'],[UserRoundPlus,'用豆包浏览器核对官网','保留原文，区分采购、供应商表单与销售转介'],[Mail,'逐家写开发信','本地化草稿，设跟进日期，下载进度副本']].map(([Icon,t,d])=>
+    {form.listOpen?<p className="leadSummary"><Mail/>用豆包浏览器核实采购入口，留存来源，生成跟进草稿。</p>:<div className="leadList">{[[Search,'自主寻找 '+form.amount+' 家匹配企业','从在售品类和采购需求两头查起，不用提供名单'],[UserRoundPlus,'用豆包浏览器逐家核对','只计有品类依据和采购邮箱或新供应商入口的企业'],[Mail,'逐家起草开发信','针对店铺选品写开场，销售转介和缺口另列']].map(([Icon,t,d])=>
       <div key={t}><Icon/><div><b>{t}</b><p>{d}</p></div></div>)}</div>}
   </>
 }
@@ -96,13 +103,14 @@ export default function Reach({Dialog,api,hosted,send,waiting,notify}){
   const [saving,busy]=useState(false)
   const field=useRef(),nameOnFocus=useRef(''),picker=useRef()
   const kind=leads?'leads':mode,combined=kind==='campaign'&&form.includeLeads,taskName=combined?'营销素材与客户开发':labels[kind]
+  const selected=scopeFor(form,kind)
   const blocked=waiting||working
   const hasInputs=!!(form.pitch||form.specs||form.rows.length||form.sites||form.postLinks||form.brandName||form.buyer||form.audience)
   const visual=form.rows.some(row=>row.kind!=='doc')
   const message=api?.capabilities?.message
   const actuallySends=hosted&&message&&(!Object.keys(message).length||message.text)
   const topic=form.product.trim()||'附图商品'
-  const edit=patch=>{set(prev=>({...prev,...patch}));fail('');warn('');if(patch.rows)problem('')}
+  const edit=patch=>{set(prev=>({...prev,...patch,...(patch.rows||['pitch','buyer','specs','brandName','audience'].some(k=>k in patch)?{onlyProduct:false}:{})}));fail('');warn('');if(patch.rows)problem('')}
   useEffect(()=>{
     const guard=e=>{if(e.dataTransfer?.types?.includes('Files'))e.preventDefault()}
     document.addEventListener('dragover',guard);document.addEventListener('drop',guard)
@@ -135,16 +143,17 @@ export default function Reach({Dialog,api,hosted,send,waiting,notify}){
     let text
     try{
       if(kind==='leads'&&form.listOpen&&!form.sites.trim())throw Error('请填写企业官网，或改为按市场找客户。')
-      text=summary(form,kind)
+      if(selected!==form&&(!selected.product.trim()||/^https?:/i.test(selected.product.trim())))throw Error('只用商品品类时，请填写商品名称，不填网址。')
+      text=summary(selected,kind)
       fail('')
     }catch(e){fail(e.message);if(!form.product.trim())field.current?.focus();return}
-    const files=filesFor(form.rows,kind==='campaign')
+    const files=filesFor(selected.rows,kind==='campaign')
     let reason='',attachments=files
     if(!actuallySends)reason=hosted?'当前豆包没有提供直接提交能力。':'这是本地预览，复制任务到豆包工作即可继续。'
     else{
       try{
-        if(visual&&message.resource&&(!message.image||files.some(f=>f.name.startsWith('video-')))){
-          const kit=makeKit(form,kind==='campaign')
+        if(selected.rows.some(r=>r.kind!=='doc')&&message.resource&&(!message.image||files.some(f=>f.name.startsWith('video-')))){
+          const kit=makeKit(selected,kind==='campaign')
           if(kit.size>3850000)throw Error('资料包超过直接提交大小。')
           const dataURL=asURL(new Uint8Array(await kit.arrayBuffer()),'application/zip')
           attachments=[{name:'product.zip',dataURL}]
@@ -159,6 +168,10 @@ export default function Reach({Dialog,api,hosted,send,waiting,notify}){
     }
     try{
       await send(text,attachments,taskName,topic)
+      if(kind==='leads'){
+        // Do not silently resubmit the previous list in the next task.
+        edit({listOpen:false,onlyProduct:!!form.product.trim()&&!/^https?:/i.test(form.product.trim())&&hasInputs})
+      }
       dismiss()
     }catch(e){
       if(files.length){review({text,reason:e.message,attachments,checkExisting:/草稿|未确认|提交状态/.test(e.message)});pop('preview')}
@@ -166,7 +179,7 @@ export default function Reach({Dialog,api,hosted,send,waiting,notify}){
     }
   }
   async function copy(){
-    try{await navigator.clipboard.writeText(preview.text);warn('已复制任务文字。'+(form.rows.length?'请同时附上商品资料包。':''))}
+    try{await navigator.clipboard.writeText(preview.text);warn('已复制任务文字。'+(selected.rows.length?'请同时附上商品资料包。':''))}
     catch{picker.current?.select();warn('已选中文字，请按系统复制快捷键。')}
   }
   const action=leads?'找客户并写开发信':mode==='campaign'?combined?'生成素材并开发客户':'生成推广素材':mode==='research'?'查找海外热点':'生成上架文案'
@@ -193,7 +206,7 @@ export default function Reach({Dialog,api,hosted,send,waiting,notify}){
       <fieldset className="sheet taskPane" disabled={blocked}>
         <nav>{[[false,Sparkles,'热门营销'],[true,Users,'客户开发']].map(([isLead,Icon,name])=>
           <button type="button" key={name} aria-current={leads===isLead?'page':undefined} onClick={()=>{switchTab(isLead);fail('')}}><Icon/>{name}</button>)}</nav>
-        {leads?<Leads form={form} edit={edit}/>:<>
+        {leads?<Leads form={form} edit={edit} hasInputs={hasInputs}/>:<>
           <div className="tabs wide">{Object.entries(tasks).map(([key,name])=><button type="button" key={key} aria-pressed={key===mode} onClick={()=>{select(key);fail('')}}>{name}</button>)}</div>
           {mode!=='listing'&&<Networks form={form} edit={edit}/>}
           {mode!=='research'&&<div className={'row '+(mode==='campaign'?'equal':'single')}>
@@ -209,19 +222,20 @@ export default function Reach({Dialog,api,hosted,send,waiting,notify}){
             <button type="submit" className="primaryAction">{blocked?<><LoaderCircle className="spin"/>{working?'处理素材中':'正在提交'}</>:<>{action}<ArrowRight/></>}</button>
             <button type="button" className="secondary" onClick={()=>sendOrView(true)}>预览任务</button>
           </div>
-          <small className="hint">{!hosted?'本地预览 · 在豆包工作中运行任务。':leads?'仅核对公开商务渠道，开发信只存草稿。':mode==='research'?'按需搜索公开原帖，找不到可靠数据时会标明缺口。':form.rows.length?'可预览任务并核对随附资料。仅生成待审稿。':briefTip}</small>
+          <small className="hint">{!hosted?'本地预览 · 在豆包工作中运行任务。':leads?(form.listOpen?'仅核对名单内官网，开发信只存草稿。':'自主搜索 · 不带官网名单 · 不自动发信'):mode==='research'?'按需搜索公开原帖，找不到可靠数据时会标明缺口。':form.rows.length?'可预览任务并核对随附资料。仅生成待审稿。':briefTip}</small>
         </div>
       </fieldset>
     </form>
     {modal==='preview'&&preview&&<Dialog title={taskName} onClose={dismiss}>
-      <div className="overview"><b>{topic}</b><span>{markets[form.market]} · {form.rows.length?form.rows.length+' 份素材':'未带附件'}</span></div>
+      <div className="overview"><b>{topic}</b><span>{markets[form.market]} · {selected.rows.length?selected.rows.length+' 份素材':'未带附件'}</span></div>
+      {leads&&<p className="leadSummary">{form.listOpen?'只核对指定的 '+websites(form.sites).length+' 家官网':'按市场自主找 '+form.amount+' 家 · 未指定企业官网'}{selected!==form?' · 仅使用商品名称和市场':''}</p>}
       {preview.reason&&<p className="warn">{preview.reason}</p>}
-      {form.rows.length>0&&<p>{preview.checkExisting?'先检查已有会话或草稿是否附齐资料。只补充缺少的文件，避免重复提交。':preview.reason?'保存资料包，和任务文字一起添加到豆包工作。':preview.attachments[0]?.name==='product.zip'?'将随任务发送一份商品资料包。':'会把下列商品附件交给豆包。'}{kind==='campaign'&&form.rows.some(r=>r.motion)?' 已包含静音使用片段。':form.rows.some(r=>r.kind==='video'||r.frame)?' 视频只附选帧。':''}</p>}
-      {form.rows.length>0&&<div className="names">{filesFor(form.rows,kind==='campaign').map((file,i)=><span key={i}>{form.rows.find(row=>row.dataURL===file.dataURL||row.motion?.url===file.dataURL)?.name}</span>)}</div>}
+      {selected.rows.length>0&&<p>{preview.checkExisting?'先检查已有会话或草稿是否附齐资料。只补充缺少的文件，避免重复提交。':preview.reason?'保存资料包，和任务文字一起添加到豆包工作。':preview.attachments[0]?.name==='product.zip'?'将随任务发送一份商品资料包。':'会把下列商品附件交给豆包。'}{kind==='campaign'&&selected.rows.some(r=>r.motion)?' 已包含静音使用片段。':selected.rows.some(r=>r.kind==='video'||r.frame)?' 视频只附选帧。':''}</p>}
+      {selected.rows.length>0&&<div className="names">{filesFor(selected.rows,kind==='campaign').map((file,i)=><span key={i}>{selected.rows.find(row=>row.dataURL===file.dataURL||row.motion?.url===file.dataURL)?.name}</span>)}</div>}
       <textarea className="message" readOnly aria-label="任务内容" ref={picker} value={preview.text}/>
       <small className="hint">{warning||'不自动发信、提交表单或发布商品。'}</small>
       <div className="actions dialogActions">
-        {form.rows.length>0&&<button type="button" className="secondary" disabled={saving} onClick={async()=>{busy(true);try{await downloadKit(form,api,hosted,kind==='campaign');warn('请在下载记录中查看商品资料包。')}catch(e){warn(e.message)}finally{busy(false)}}}><Download/>保存资料包</button>}
+        {selected.rows.length>0&&<button type="button" className="secondary" disabled={saving} onClick={async()=>{busy(true);try{await downloadKit(selected,api,hosted,kind==='campaign');warn('请在下载记录中查看商品资料包。')}catch(e){warn(e.message)}finally{busy(false)}}}><Download/>保存资料包</button>}
         <button type="button" className="secondary" onClick={copy}><Copy/>复制任务</button>
         {!preview.reason&&<button type="button" disabled={waiting} className="primaryAction" onClick={()=>sendOrView(false)}>提交到豆包</button>}
       </div>

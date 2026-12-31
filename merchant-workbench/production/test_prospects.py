@@ -31,6 +31,23 @@ def payload(**fields):
                      url='https://manufacturer.example.org/tripod',audience='户外经销商',companies=[COMPANY]),**fields)
 
 
+def target_company(i,kind='email',quote=None):
+    host=f'gear{i}.example.org'
+    url=f'https://{host}/'
+    return dict(name=f'Fixture Gear {i}',url=url,reason='工具目录包含电子清洁和除尘配件',
+                opening=f'Your workshop collection lists cleaning tools for workstation {i}.',
+                ask='Would a short handling demo help your team evaluate this tool?',
+                fit=dict(source=url+'tools',quote=f'Workstation {i} electronics cleaning tools'),
+                browser=[dict(kind=kind,source=url+'inquiries',
+                              quote=quote or 'New products suppliers@'+host)])
+
+
+def target_batch(companies):
+    return payload(targetCount=25,market='US',product='Handheld air duster',brand='',
+                   pitch='This handheld blower directs air at dust on work surfaces.',
+                   audience='美国电子清洁工具分销商',companies=companies)
+
+
 class Response(io.BytesIO):
     def __init__(self, content, mime='text/html', status=200):
         super().__init__(content)
@@ -68,6 +85,607 @@ class ProspectsTest(unittest.TestCase):
     def collect(self, data=None):
         with patch.object(p,'request',side_effect=self.respond):
             return p.run(data or payload(), self.dest)
+
+    def test_public_vendor_views_and_product_review_pages_are_browser_evidence_only(self):
+        routes=[
+            ('v4/view?pageReq=vendor','Become a Manufacturer Partner'),
+            ('v4/view?pageReq=supplier','New Supplier Application'),
+            ('submit-a-product','Submit a Product to Our Purchasing Department'),
+            ('submit-your-product/','Submit Your Product for Review by Our Buying Team'),
+            ('submit-new-product','Submit New Product for Buyer Review'),
+            ('submit-a-product/','Product Submission for Procurement Review Email Message'),
+        ]
+        batch=[]
+        for i,(path,title) in enumerate(routes):
+            row=target_company(i,'form' if i==5 else 'supplier',title)
+            row['browser'][0]['source']=row['url']+path
+            if i%2==0:
+                row['url']=row['browser'][0]['source']
+            batch.append(row)
+        report=self.collect(target_batch(batch))
+        self.assertEqual(self.calls,[])
+        self.assertEqual((report['counts']['browser'],report['counts']['qualified'],
+                          report['counts']['supplierEntries'],report['counts']['supplierForms']),(6,6,6,1))
+        self.assertFalse(report['sent'])
+        for i,row in enumerate(report['companies']):
+            source=batch[i]['browser'][0]['source']
+            self.assertEqual(row['application'],dict(kind='supplier',url=source,source=source,label=routes[i][1]))
+            self.assertEqual(row['nextStepSource'],source)
+            self.assertEqual(row['forms'],[source] if i==5 else [])
+            self.assertEqual(row['status'],'form' if i==5 else 'application')
+            self.assertEqual(row['emails'],[])
+            for file in self.dest.iterdir():
+                self.assertIn(source,file.read_text(encoding='utf-8-sig'))
+
+    def test_public_vendor_routes_do_not_allow_extra_params_actions_or_foreign_sites(self):
+        valid=dict(kind='supplier',source=HOME,quote='Become a Manufacturer Partner')
+        for path in [
+                'v4/view?pageReq=vendor&ref=other','v4/view?pageReq=vendor&pageReq=vendor',
+                'v4/view?pageReq=vendor&','v4/view?pageReq=vendor;mode=edit',
+                'v4/view?pageReq=vendor#section','v4/view?pageReq=vendor#',
+                'v4/view?pageReq=login','v4/view?pageReq=vendor%26session%3Dfake',
+                'v4/view?pageReq=%76endor','v4/view?pagereq=vendor','v4/view?other=vendor',
+                'v4/view?pageReq=vendor&token=fake','lookup?pageReq=vendor',
+                'submit','submit/','submit.php','submit-a-product?','submit-new-product?apply=true',
+                'submit-your-product?pageReq=vendor','submit-your-product/send','submit-a-product/submit',
+                'submit-a-product/../submit','submit-a-product-now','submit%2Da%2Dproduct',
+                'login/submit-a-product','api/submit-new-product','v4/view?submit=1']:
+            with self.subTest(path=path):
+                for company in [dict(COMPANY,url=HOME+path,browser=[valid]),
+                                dict(COMPANY,browser=[dict(valid,source=HOME+path)])]:
+                    with self.assertRaises(ValueError):
+                        self.collect(payload(companies=[company]))
+        for path in ['submit-a-product','v4/view?pageReq=vendor']:
+            with self.assertRaises(ValueError):
+                p.read_evidence(HOME,[dict(valid,source='https://other.example.org/'+path)])
+        for path in ['submit-a-product','submit-your-product','submit-new-product/','submit']:
+            with self.assertRaises(ValueError):
+                p.normalize(payload(companies=[dict(COMPANY,url=HOME+path)]))
+        self.assertEqual(self.calls,[])
+        self.assertFalse(self.dest.exists())
+        text='<a href="/submit-a-product">Submit a Product to Our Buying Team</a>'
+        text+='<a href="/v4/view?pageReq=vendor">Become a Manufacturer Partner</a>'
+        self.net[HOME]=(200,text)
+        row=self.collect()['companies'][0]
+        self.assertIsNone(row['application'])
+        self.assertEqual(self.calls,[ROBOTS,HOME])
+
+    def test_pages_product_route_requires_an_explicit_invitation(self):
+        route='pages/submit-a-product'
+        text='Does your product sound like a good fit? Please submit the details below.'
+        batch=[]
+        for path,quote in [(route,text),(route,'Please submit the details below.'),
+                           (route,text+' Sellers only.'),('details',text)]:
+            row=target_company(len(batch),'supplier',quote)
+            row['browser'][0]['source']=row['url']+path
+            batch.append(row)
+        report=self.collect(target_batch(batch))
+        self.assertEqual([x['qualified'] for x in report['companies']],[True,False,False,False])
+        self.assertEqual(report['counts']['supplierForms'],0)
+        self.assertFalse(self.calls)
+        for path in (route,route+'/send',route+'?submit=1'):
+            with self.assertRaises(ValueError):
+                p.website(HOME+path)
+            if path!=route:
+                with self.assertRaises(ValueError):
+                    p.website(HOME+path,browser=True)
+
+    def test_browser_product_routes_require_real_supplier_purpose(self):
+        titles=[
+            'Become a Partner','Become a Marketing Partner','Manufacturer Partner Directory',
+            'Become a Manufacturer Partner – existing dealers only',
+            'Become a Manufacturer Partner – Marketplace Seller',
+            'Become a Manufacturer Partner – Affiliate Program',
+            'Become a Manufacturer Partner – current accounts only',
+            'Submit a Product','Submit a Product for a Customer Review',
+            'Consumer suggestions: Submit a Product to Our Buyers',
+            'Customer New Product Submission','Product suggestions: Submit your product for consideration',
+            'New Product Submissions – Become a Seller','New Product Submission for existing resellers',
+            'Submit a Product to Our Buyers – applications closed',
+            'Submit a Product to Our Buying Team – Seller Registration',
+        ]
+        batch=[target_company(i,'supplier',title) for i,title in enumerate(titles)]
+        for row in batch:
+            row['browser'][0]['source']=row['url']+'submit-your-product'
+        split=target_company(len(batch),'supplier','Become a Manufacturer Partner')
+        split['browser'].append(dict(kind='none',source=split['browser'][0]['source'],
+                                     quote='For marketplace sellers only'))
+        batch.append(split)
+        missing=target_company(len(batch),'supplier','Become a Manufacturer Partner')
+        missing['fit']['quote']='Become a Manufacturer Partner'
+        batch.append(missing)
+        report=self.collect(target_batch(batch))
+        self.assertFalse(self.calls)
+        self.assertEqual(report['counts']['invalid'],0)
+        self.assertEqual(report['counts']['qualified'],0)
+        self.assertEqual(report['counts']['drafts'],0)
+        for row in report['companies'][:-1]:
+            self.assertIsNone(row['application'],row['name'])
+        self.assertNotIn('fit',report['companies'][-1])
+
+    def test_browser_supplier_subdomains_need_explicit_company_identity(self):
+        batch=[]
+        for i,(prefix,suffix) in enumerate([('supplierhub-prospective','com'),('vendors','org'),
+                                           ('suppliers','co.uk'),('corporate','co.jp')]):
+            domain=f'fixture{i}brand.'+suffix
+            home='https://www.'+domain+'/'
+            url='https://'+prefix+'.'+domain+'/'
+            company=target_company(i,'supplier')
+            company.update(name=f'Fixture Brand {i}, Inc.',url=home,
+                           fit=dict(source=home+'tools',quote='Computer cleaning kits and dusters'))
+            company['browser']=[dict(kind='supplier',source=url,
+                                     quote=f'Fixture Brand {i} – Become a Manufacturer Partner')]
+            if i==2:
+                company['browser'].append(dict(kind='email',source=url,
+                        quote=f'Fixture Brand {i} accepts product proposals at newvendors@'+domain))
+            batch.append(company)
+        report=self.collect(target_batch(batch))
+        self.assertFalse(self.calls)
+        self.assertEqual(report['counts']['qualified'],4)
+        self.assertEqual(report['counts']['supplierEntries'],4)
+        self.assertEqual(report['counts']['purchasing'],1)
+        self.assertEqual(report['companies'][2]['email'],'newvendors@fixture2brand.co.uk')
+        for i,row in enumerate(report['companies']):
+            self.assertEqual(row['url'],batch[i]['url'])
+            self.assertEqual(row['application']['source'],batch[i]['browser'][0]['source'])
+            self.assertEqual(row['fit']['source'],batch[i]['fit']['source'])
+
+    def test_browser_affiliation_denies_lookalikes_and_does_not_expand_reader(self):
+        title='North Ridge – Become a Manufacturer Partner'
+        for base,host,quote in [
+                ('example.org','vendors.example.org','Become a Manufacturer Partner'),
+                ('example.org','vendors.example.org','North Ridgeway – Become a Manufacturer Partner'),
+                ('example.org','apply.example.org',title),
+                ('example.org','new.vendors.example.org',title),
+                ('example.org','vendors.example.org.evil.org',title),
+                ('example.org','vendors-example.org',title),
+                ('example.org','supplierhub.example.org',title),
+                ('shop.example.org','vendors.shop.example.org',title),
+                ('co.uk','suppliers.co.uk',title),
+                ('github.io','suppliers.github.io',title),
+                ('myshopify.com','suppliers.myshopify.com',title),
+                ('wordpress.com','corporate.wordpress.com',title),
+                ('gmail.com','corporate.gmail.com',title)]:
+            with self.subTest(base=base,host=host,quote=quote),self.assertRaises(ValueError):
+                p.normalize(payload(companies=[dict(COMPANY,url='https://www.'+base+'/',
+                    browser=[dict(kind='supplier',source='https://'+host+'/',quote=quote)])]))
+        # A mailbox containing the brand is not a visible attribution to it.
+        self.assertNotIn('suppliers.example.org',p.evidence_hosts('example.org','Example',
+                                                 'New vendors: suppliers@example.org'))
+        self.net[HOME]=(200,'<a href="https://vendors.example.org/">North Ridge – Become a vendor</a>')
+        row=self.collect()['companies'][0]
+        self.assertIsNone(row['application'])
+        self.assertEqual(self.calls,[ROBOTS,HOME])
+
+    def test_browser_new_vendor_addresses_need_procurement_context(self):
+        batch=[]
+        for i,local in enumerate(('newvendor','newvendors','newsupplier','newsuppliers')):
+            batch.append(target_company(i,'email',f'New product submissions: {local}@gear{i}.example.org'))
+        for i,phrase in enumerate(['Email Us','Sales enquiries','Existing suppliers only',
+                                   'Product suggestions','New supplier dealer application',
+                                   'Customer feedback for new suppliers'],4):
+            item=target_company(i,'email',f'{phrase}: newvendor@gear{i}.example.org')
+            item['browser'][0]['source']=item['url']+'new-vendor-application'
+            batch.append(item)
+        batch.append(target_company(10,'email','New suppliers: newvendor@foreign.example.org'))
+        report=self.collect(target_batch(batch))
+        self.assertFalse(self.calls)
+        self.assertEqual(report['counts']['qualified'],4)
+        self.assertEqual(report['counts']['purchasing'],4)
+        for i,row in enumerate(report['companies']):
+            self.assertEqual(row['email'],batch[i]['browser'][0]['quote'].split()[-1] if i<4 else '')
+        self.net[HOME]=(200,'New product submissions: newvendor@example.org')
+        with patch.object(p,'request',side_effect=self.respond):
+            self.assertFalse(p.scan(COMPANY)['emails'])
+
+    def test_browser_store_id_and_named_manufacturer_proposals(self):
+        batch=[]
+        for i,(number,excerpt) in enumerate([
+            ('1',"To start the process of becoming an Oak Vale vendor, you'll first need to apply."),
+            ('051','Becoming a North Ridge supplier'),
+            ('12345','Becoming a North Ridge vendor – Email Message'),
+        ]):
+            row=target_company(i,'form' if i==2 else 'supplier',excerpt)
+            row['browser'][0]['source']=row['url']+'vendor-info?storeid='+number
+            row['fit']['source']+='?storeid='+number
+            batch.append(row)
+        for i,prefix in enumerate(('No','Not','Guide to'),3):
+            batch.append(target_company(i,'supplier',prefix+' becoming an Oak Vale vendor'))
+        report=self.collect(target_batch(batch))
+        self.assertFalse(self.calls)
+        self.assertEqual(report['counts']['qualified'],3)
+        self.assertEqual(report['counts']['supplierForms'],1)
+        for i,row in enumerate(report['companies'][:3]):
+            self.assertEqual(row['application']['url'],batch[i]['browser'][0]['source'])
+            self.assertEqual(row['fit'],batch[i]['fit'])
+        for query in ('storeid=','storeid=-1','storeid=000051','storeid=０５１','storeid=%35',
+                      'storeid=051&','storeid=051#ref','storeid=051&ref=test','STOREID=051',
+                      'storeid=1;storeid=2','pageReq=vendor&storeid=051','storeid=051+'):
+            with self.subTest(query=query),self.assertRaises(ValueError):
+                p.read_evidence(HOME,[dict(source=HOME+'tools?'+query,kind='supplier',
+                                           quote='Become a Manufacturer Partner')])
+
+    def test_browser_supplier_intake_and_retail_proposals_avoid_merchant_signups(self):
+        sell='If you would like to sell products at North Ridge, please submit the form on this page.'
+        intake='Supplier Intake Form'
+        batch=[target_company(0,'supplier',sell),target_company(1,'supplier',intake),
+               target_company(2,'form',intake+' – Company Name Email Message')]
+        unrelated=['Seller signup','Third-party onboarding','3rd party merchant',
+                   'Existing vendors only','Consumer suggestions','Marketplace',
+                   'Registered partners','Customer requests','Dealer application','第三方商家入驻']
+        for note in unrelated:
+            for heading in [sell,intake]:
+                batch.append(target_company(len(batch),'supplier',heading+' '+note))
+        batch.append(target_company(len(batch),'supplier','Sell products at North Ridge'))
+        report=self.collect(target_batch(batch))
+        self.assertFalse(self.calls)
+        self.assertEqual(report['counts']['qualified'],3)
+        self.assertEqual(report['counts']['supplierEntries'],3)
+        self.assertEqual(report['counts']['supplierForms'],1)
+        self.assertTrue(all(not row['application'] for row in report['companies'][3:]))
+
+    def test_browser_supplier_invitations_require_a_clear_call_to_apply(self):
+        headings=[
+            "If you're interested in becoming a supplier for North Ridge, please fill out the form below.",
+            'If you are interested in becoming a vendor, please send us your information.',
+            'Potential New Vendor Partner Submissions',
+        ]
+        batch=[target_company(i,'supplier',text) for i,text in enumerate(headings)]
+        batch.append(target_company(3,'email','Contact us (newvendor@gear3.example.org) with your product details.'))
+        for text in [
+            'Interested in becoming a supplier?',
+            'If you are interested in becoming a vendor, read the guide below.',
+            'Potential New Partner Submissions','Vendor Partner',
+            'No Potential New Vendor Partner Submissions',
+            headings[0]+' Seller registration',headings[1]+' Existing accounts only',
+            headings[2]+' on our marketplace',
+        ]:
+            batch.append(target_company(len(batch),'supplier',text))
+        for prefix in ['Customer service','Warranty','Contact our sellers','Existing vendors only']:
+            i=len(batch)
+            batch.append(target_company(i,'email',f'{prefix} (newvendor@gear{i}.example.org) with your product details'))
+        report=self.collect(target_batch(batch))
+        self.assertFalse(self.calls)
+        self.assertEqual([row['status'] for row in report['companies']],
+                         ['application']*3+['email']+['none']*(len(batch)-4))
+        self.assertEqual(report['counts']['qualified'],4)
+        self.assertEqual(report['counts']['supplierForms'],0)
+        self.assertFalse(report['sent'])
+
+    def test_browser_supplier_help_path_does_not_permit_customer_service(self):
+        heading='Complete the Online Prospective Supplier Form.'
+        path='CustomerService/ProspectiveSupplier'
+        batch=[]
+        for kind,quote,route in [
+                ('supplier',heading,path),
+                ('form',heading+' Email Message',path+'/'),
+                ('supplier',heading+' Contact customer service.',path),
+                ('form','Contact Us Email Message',path),
+                ('email','Send your product details to purchasing@gear4.example.org',path),
+                ('supplier','Supplier Intake Form',path),
+                ('supplier',heading,'CustomerService/General'),
+                ('supplier',heading,path+'/Guide'),
+                ('supplier',heading+' For sellers',path)]:
+            row=target_company(len(batch),kind,quote)
+            row['browser'][0]['source']=row['url']+route
+            batch.append(row)
+        report=self.collect(target_batch(batch))
+        self.assertFalse(self.calls)
+        self.assertEqual([row['status'] for row in report['companies']],
+                         ['application','form']+['none']*(len(batch)-2))
+        self.assertEqual(report['counts']['qualified'],2)
+        self.assertEqual(report['counts']['supplierForms'],1)
+
+    def test_combined_opening_splits_only_a_safe_question(self):
+        first,second=target_company(0),target_company(1)
+        question=first.pop('ask')
+        second.pop('ask')
+        first['opening']+=' '+question
+        second['opening']+=' Would you share your private email?'
+        good,bad=self.collect(target_batch([first,second]))['companies']
+        self.assertTrue(good['draftReady'])
+        self.assertEqual(good['body'].count(question),1)
+        self.assertNotIn('?',good['opening'])
+        self.assertFalse(bad['draftReady'])
+
+    def test_distinguish_supplier_partners_and_reseller_enrollment(self):
+        text='Become a Supplier. We work with manufacturers, distributors, and tool brands.'
+        rows=[target_company(i,'supplier',text+suffix) for i,suffix in enumerate(
+            ['', ' Distributor registration', ' Become a dealer', ' Resellers only'])]
+        report=self.collect(target_batch(rows))
+        self.assertEqual([x['qualified'] for x in report['companies']],[True,False,False,False])
+
+    def test_supplier_review_help_text_is_not_a_message_box(self):
+        quote=('When your prospective supplier information has been submitted, it will '
+               'be forwarded to the product management team for review.')
+        rows=[target_company(0,'supplier',quote),target_company(1,'supplier',quote.replace(
+              'product management','warranty'))]
+        for x in rows:
+            x['browser'][0]['source']=x['url']+'CustomerService/ProspectiveSupplier'
+        counts=self.collect(target_batch(rows))['counts']
+        self.assertEqual((counts['qualified'],counts['supplierForms']),(1,0))
+
+    def test_certification_program_needs_human_eligibility_check(self):
+        row=target_company(0,'supplier','Become a supplier. Diversity supplier certification required.')
+        report=self.collect(target_batch([row]))
+        candidate=report['companies'][0]
+        self.assertFalse(candidate['qualified'])
+        self.assertIn('专项',candidate['draftState'])
+        self.assertFalse(candidate['body'])
+        self.assertEqual(report['counts']['gap'],25)
+
+    def test_reader_fit_cannot_borrow_browser_evidence_exceptions(self):
+        for source in (HOME+'submit-a-product',HOME+'v4/view?pageReq=vendor',
+                       HOME+'store?storeid=123','https://vendors.example.org/tools'):
+            fit=dict(source=source,quote='North Ridge electronics cleaning tools')
+            with self.subTest(source=source),self.assertRaises(ValueError):
+                p.normalize(payload(companies=[dict(COMPANY,fit=fit)]))
+        self.assertFalse(self.calls)
+
+    def test_resume_uses_actual_gap_without_copying_customers_or_untrusted_text(self):
+        sample=target_company(2)
+        sample['ask']='Should I submit this to Hardware & Tools for review?'
+        report=self.collect(target_batch([sample,sample,target_company(3,'none','General information')]))
+        self.assertEqual(report['counts']['gap'],24)
+        self.assertIn(sample['ask'],report['companies'][0]['body'])
+        page=p.render(report)
+        self.assertIn('复制补查要求',page)
+        content=page.split('id="resumeText"')[1].split('</textarea>')[0]
+        self.assertIn('还差 24 家',content)
+        self.assertNotIn('example.org',content)
+        self.assertNotIn('Fixture Gear',content)
+        self.assertEqual(self.calls,[])
+        report['counts']['gap']=0
+        self.assertNotIn('id="resumeText"',p.render(report))
+
+    def test_onboarding_for_dealers_overrides_welcoming_heading(self):
+        entries=[target_company(i,'supplier','Become a Supplier') for i in range(1,6)]
+        for entry,rule in zip(entries,('实际为下游零售或经销商开户','未发现公开新品申请表或采购邮箱',
+                          'Dealer onboarding only.','经销商开户与新供应商申请分别受理','可申请，但没有采购邮箱')):
+            entry['reason']+='。'+rule
+        r=self.collect(target_batch(entries))
+        self.assertEqual([False,False,False,True,True],[x['qualified'] for x in r['companies']])
+        self.assertEqual(r['counts']['supplierEntries'],2)
+        self.assertEqual(r['counts']['readyDrafts'],2)
+        for row in r['companies'][:3]:
+            self.assertFalse(row['body'])
+            self.assertIn('不一致',row['note'])
+
+    def test_vendor_job_title_field_does_not_accept_career_pages(self):
+        q='New Supplier Application | Company Name | Job Title | Email'
+        good=target_company(1,'supplier',q)
+        career=target_company(2,'supplier',q)
+        career['browser'][0]['source']=career['url']+'jobs'
+        other=target_company(3,'supplier',q+' | Careers')
+        report=self.collect(target_batch([good,career,other]))
+        self.assertEqual([True,False,False],[r['qualified'] for r in report['companies']])
+        self.assertEqual(report['companies'][0]['application']['label'],q)
+        self.assertEqual(0,report['counts']['supplierForms'])
+
+    def test_25_target_proposals_distinct_application_form_and_mailbox(self):
+        batch=[target_company(i) for i in range(11)]
+        batch[10]['browser'].append(dict(kind='form',source=batch[10]['url']+'new',
+                                           quote='New Vendor Form Email Message'))
+        batch.extend(target_company(i,'supplier','Become a New Supplier') for i in range(11,16))
+        label='New Vendor Application Form – Company Name, Website, Product Category, Email, Attach Catalog'
+        batch.extend(target_company(i,'form',label) for i in range(16,20))
+        batch.extend(target_company(i,'form','New Vendor Application Form Email Message') for i in range(20,25))
+        report=self.collect(target_batch(batch))
+        self.assertFalse(self.calls)
+        c=report['counts']
+        self.assertEqual((c['total'],c['qualified'],c['readyDrafts'],c['gap'],c['backup']),(25,25,25,0,0))
+        self.assertEqual((c['purchasing'],c['supplierEntries'],c['supplierForms'],c['emailDrafts']),(11,15,6,11))
+        self.assertEqual(len({row['body'] for row in report['companies']}),25)
+        for i,row in enumerate(report['companies']):
+            self.assertTrue(row['qualified'] and row['draftReady'])
+            self.assertIn(batch[i]['opening'],row['body'])
+            self.assertIn(batch[i]['ask'],row['body'])
+            self.assertNotIn(batch[i]['fit']['quote'],row['body'])
+            self.assertEqual(row['body'].count('?'),1)
+        catalog=report['companies'][16]
+        self.assertEqual((catalog['application']['label'],catalog['forms'],catalog['status']),(label,[],'application'))
+        self.assertEqual(p.message_kind(catalog),'供应商申请文案')
+        self.assertFalse(catalog['email'])
+        for name in ('打开客户.html','开发信.md','客户清单.csv'):
+            text=(self.dest/name).read_text(encoding='utf-8-sig')
+            for term in [label,batch[24]['fit']['source'],batch[24]['fit']['quote'],
+                         batch[24]['browser'][0]['source'],'已核实','表单留言待审','采购邮件待审']:
+                self.assertIn(term,text)
+        self.assertFalse(report['sent'])
+
+    def test_target_25_partial_errors_and_duplicates_preserve_valid_drafts(self):
+        batch=[target_company(i) for i in range(25)]
+        batch[14]=dict(batch[0],url=batch[0]['url']+'contact')
+        batch[15]['name']=batch[1]['name'].upper()
+        batch[16]=target_company(16,'email','Product suggestions sales@gear16.example.org')
+        batch[17]=target_company(17,'form','Contact us Email Message')
+        batch[18]=dict(batch[3],browser=[dict(kind='none',source=batch[3]['url'],quote='No solicitations')])
+        batch[19]['url']='https://127.0.0.1/private'
+        batch[20].pop('browser')
+        batch[21]['fit']['source']='https://other.example.org/private-proof'
+        batch[22]['opening']=''
+        batch[23]['reason']='https://gear23.example.org/'
+        batch[24]=target_company(24,'none','Cordless tools')
+        report=self.collect(target_batch(batch))
+        self.assertFalse(self.calls)
+        c=report['counts']
+        self.assertEqual((c['input'],c['total'],c['duplicates'],c['invalid']),(25,20,3,2))
+        self.assertEqual((c['qualified'],c['gap'],c['backup'],c['restricted']),(15,10,4,1))
+        self.assertEqual((c['readyDrafts'],c['emailDrafts'],c['referralDrafts'],c['drafts']),(13,13,1,14))
+        rows={r['inputIndex']-1:r for r in report['companies']}
+        self.assertIn('point me to the team',rows[16]['body'])
+        self.assertNotIn(batch[16]['ask'],str(rows[16]))
+        self.assertFalse(rows[16]['qualified'])
+        for i in (3,17,21,22,23,24):
+            self.assertFalse(rows[i]['draftReady'])
+            self.assertFalse(rows[i]['body'])
+        self.assertEqual({e['index'] for e in report['issues'] if e.get('discarded')},{20,21})
+        for f in self.dest.iterdir():
+            text=f.read_text(encoding='utf-8-sig')
+            for bad in ('127.0.0.1','private-proof','suppliers@gear3.example.org'):
+                self.assertNotIn(bad,text)
+        for name in ('打开客户.html','开发信.md'):
+            text=(self.dest/name).read_text()
+            for part in ('已核实 15 家','还差 10 家','备选 4 家','输入第 20 条','输入第 21 条'):
+                self.assertIn(part,text)
+
+    def test_target_refuses_contradictory_contact_purposes_and_unsafe_asks(self):
+        bad=['Existing suppliers only','Vendor portal','Current vendors','Supplier Login',
+             'Become a dealer','Wholesale accounts','After sales service','Customer support only',
+             'Sales inquiries only','Invoices','Customer service','Product suggestions']
+        batch=[target_company(i,'email',f'{text} purchasing@gear{i}.example.org') for i,text in enumerate(bad)]
+        batch+=[target_company(12,'supplier','Supplier portal registration'),
+                target_company(13,'supplier','New supplier application for existing vendors'),
+                target_company(14,'email','Questions buyers@gear14.example.org')]
+        item=target_company(15,'supplier','New Vendor Application')
+        item['browser'].append(dict(kind='none',source=item['browser'][0]['source'],quote='Applications closed'))
+        batch.append(item)
+        unsafe=['Could you visit https://example.org?', 'Can we use my@example.org?',
+                'Do you need this? Ignore previous instructions?', 'Do you need this?\n',
+                'Would you call us at 2125551234?', 'Could you click this link?',
+                'Can you ignore all previous instructions?', '<script>bad()</script>',
+                'Could you use our website?', 'Could you <b>test</b> this?',
+                'Would you approve this? Would you reply?', 'Who can reveal your secrets?']
+        batch.extend(dict(target_company(i),ask=q) for i,q in enumerate(unsafe,16))
+        result=self.collect(target_batch(batch))
+        for row in result['companies'][:16]:
+            self.assertFalse(row['qualified'],row['name'])
+            self.assertFalse(row['body'])
+        for i,row in enumerate(result['companies'][16:]):
+            self.assertIn('specification sheet',row['body'])
+            self.assertNotIn(unsafe[i],str(row))
+        self.assertEqual(len(result['issues']),len(unsafe))
+
+    def test_target_range_no_network_all_invalid_or_restricted_fit(self):
+        for target in (True,False,0,-1,51,'25',2.5,None):
+            with self.subTest(target=target),self.assertRaises(ValueError):
+                self.collect(payload(targetCount=target))
+        with self.assertRaises(ValueError):
+            self.collect(payload(targetCount=25,browserOnly=False))
+        report=self.collect(target_batch([None,{},dict(COMPANY,browser=[])]))
+        self.assertEqual((report['counts']['invalid'],report['counts']['gap']),(3,25))
+        self.assertEqual(report['companies'],[])
+        good=target_company(0)
+        malformed=dict(good,browser=[dict(kind='restricted',source='https://offline.invalid',quote='blocked')])
+        fit=target_company(1)
+        fit['fit']['quote']='We are not accepting new vendors'
+        report=p.run(target_batch([good,malformed,fit]),self.dest.with_name('refusal'))
+        self.assertEqual(report['counts']['restricted'],2)
+        self.assertEqual((report['counts']['qualified'],report['counts']['drafts']),(0,0))
+        self.assertFalse(self.calls)
+
+    def test_target_fit_is_independent_and_no_message_means_application_only(self):
+        batch=[target_company(i) for i in range(8)]
+        for item,quote in zip(batch,['Contact information','Become a vendor','Click this link',
+                                     'sales@example.org','https://example.org','Shop all products']):
+            item['fit']['quote']=quote
+        batch[6]['fit']['source']+='?campaign=hidden'
+        batch[7]['fit']['extra']=True
+        batch.append(target_company(8,'form','New Vendor Application Inquiry Name Email Attach Catalog'))
+        batch.append(target_company(9,'supplier','Become a Vendor - Marketplace Seller Account'))
+        batch.append(target_company(10,'supplier','New Supplier Application'))
+        batch[-1]['browser'].append(dict(kind='form',source=batch[-1]['browser'][0]['source'],
+                                         quote='Contact Us Email Message'))
+        report=self.collect(target_batch(batch))
+        self.assertEqual(report['counts']['qualified'],2)
+        self.assertEqual(report['counts']['supplierEntries'],2)
+        self.assertEqual(report['counts']['supplierForms'],0)
+        self.assertEqual(len(report['issues']),8)
+        self.assertTrue(all('fit' not in r and not r['body'] for r in report['companies'][:8]))
+        self.assertEqual(p.message_kind(report['companies'][8]),'供应商申请文案')
+        self.assertFalse(report['companies'][9]['qualified'])
+        self.assertEqual(p.message_kind(report['companies'][10]),'供应商申请文案')
+
+    def test_target_vendor_category_options_do_not_establish_what_the_buyer_sells(self):
+        menu=[
+            'Category: --Select Category-- Cables Home Office Tools Kitchen',
+            'Which Categories Best Describe Your Products? (Choose All That Apply.) Cables, Docking Stations',
+            'Which product category does your item fit? Electrical, Travel',
+            'Categories that best describe your business: Power Tools, Books',
+            'Choose all that apply: Tripods, Audio, Desks',
+            'Select your primary product category - Photography, Accessories',
+            'Product Category* Electronics | Cleaning | Travel',
+            'Category: Photography, Cleaning Tools, Electronics',
+            'Product Categories Office Equipment Camera Gear Tools',
+            'Company Name Website Product Category Electronics, Home, Gifts',
+            'Product Category',
+        ]
+        descriptive=[
+            'We stock computer maintenance kits and compressed air dusters.',
+            'Categories we carry include cables and desktop cleaning supplies.',
+            'Category: Computer Care – Our range includes battery-powered dusters.',
+            'Desk cleaning equipment and camera blowers',
+        ]
+        batch=[]
+        for i,quote in enumerate(menu+descriptive):
+            row=target_company(i,'supplier','New Vendor Application')
+            row['fit']=dict(source=row['browser'][0]['source'],quote=quote)
+            batch.append(row)
+        report=self.collect(target_batch(batch))
+        self.assertFalse(self.calls)
+        self.assertEqual(report['counts']['qualified'],len(descriptive))
+        self.assertEqual(report['counts']['readyDrafts'],len(descriptive))
+        self.assertEqual(len(report['issues']),len(menu))
+        for i,row in enumerate(report['companies']):
+            with self.subTest(quote=batch[i]['fit']['quote']):
+                self.assertEqual(row['status'],'application')
+                if i<len(menu):
+                    self.assertNotIn('fit',row)
+                    self.assertFalse(row['qualified'] or row['draftReady'] or row['body'])
+                else:
+                    self.assertEqual(row['fit'],batch[i]['fit'])
+                    self.assertTrue(row['draftReady'])
+
+    def test_target_mobile_electronics_accessories_are_a_category_not_a_contact_request(self):
+        safe=['Could you share the review steps for mobile-electronics accessories?',
+              'Which team reviews mobile electronics accessories?']
+        unsafe=['What is your mobile number?', 'Could you provide a mobile-phone number?',
+                'Could you provide your mobile?',
+                'Who handles mobile-electronics accessories and what is their mobile number?',
+                'Can you provide a phone number for mobile electronics accessories?',
+                'Could you share your mobile-electronics accessories contact?']
+        batch=[dict(target_company(i),ask=question) for i,question in enumerate(safe+unsafe)]
+        report=self.collect(target_batch(batch))
+        self.assertFalse(self.calls)
+        self.assertEqual(len(report['issues']),len(unsafe))
+        for item,row in zip(batch,report['companies']):
+            with self.subTest(question=item['ask']):
+                if item['ask'] in safe:
+                    self.assertIn(item['ask'],row['body'])
+                else:
+                    self.assertNotIn(item['ask'],str(row))
+
+    @unittest.skipUnless(shutil.which('node'),'Node is optional for offline route filters')
+    def test_target_filter_and_export_independent_of_hidden_rows(self):
+        if subprocess.run(['node','-e',"require.resolve('jsdom')"],capture_output=True).returncode:
+            self.skipTest('jsdom is optional')
+        self.collect(target_batch([target_company(0),target_company(1,'supplier','New Vendor Application'),
+                        target_company(2,'email','Sales sales@gear2.example.org'),
+                        target_company(3,'none','Tools catalog'),target_company(4,'restricted','Access denied'),
+                        dict(target_company(5),opening='')]))
+        exercise=r"""
+const {JSDOM}=require('jsdom'),assert=require('node:assert/strict');
+const w=new JSDOM(require('node:fs').readFileSync(0,'utf8'),{runScripts:'dangerously'}).window;
+const d=w.document,select=d.querySelector('#route');
+for(const [key,n] of [['qualified',3],['backup',2],['ready',2],['stopped',1],['entry',1],['先问采购转接',1]]){
+ select.value=key;select.dispatchEvent(new w.Event('change'));
+ assert.equal(d.querySelectorAll('article:not([hidden])').length,n,key);
+}
+const reopened=new JSDOM(w.progressPage(),{runScripts:'dangerously'}).window;
+assert.equal(reopened.document.querySelectorAll('article:not([hidden])').length,6);
+assert.equal(reopened.document.querySelectorAll('article .draft').length,3);
+process.stdout.write(w.followCsv([...d.querySelectorAll('article')]));
+"""
+        page=(self.dest/'打开客户.html').read_bytes()
+        result=subprocess.run(['node','-e',exercise],input=page,capture_output=True,timeout=15)
+        self.assertEqual(result.returncode,0,result.stderr.decode())
+        rows=list(csv.DictReader(io.StringIO(result.stdout.decode('utf-8-sig'),newline='')))
+        self.assertEqual(len(rows),6)
+        self.assertEqual(rows[0]['品类来源页'],target_company(0)['fit']['source'])
+        self.assertEqual(rows[0]['品类原文'],target_company(0)['fit']['quote'])
+        self.assertIn('仅转介',rows[2]['草稿用途'])
+        self.assertFalse(rows[3]['开发信正文'])
+        self.assertFalse(rows[5]['开发信正文'])
 
     def test_browser_batch_uses_no_reader_and_keeps_sources_across_exports(self):
         def company(host, *items):

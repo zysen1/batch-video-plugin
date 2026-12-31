@@ -1,12 +1,12 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "spotdesk-marketing-531",
-  "version": "5.3.1",
+  "name": "spotdesk-marketing-534",
+  "version": "5.3.4",
   "description": "按商品照片、使用视频和规格制作海外电商内容，检索六平台案例，编写上架详情和开发信。",
   "extensions": {
     "com.doubao": {
       "displayName": {
-        "zh": "跨境营销 · 推广与获客 5.3.1",
+        "zh": "跨境营销 · 推广与获客 5.3.4",
         "en": "Product Campaigns and B2B Outreach"
       },
       "displayDescription": {

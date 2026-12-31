@@ -386,6 +386,27 @@ await run(
   },
 )
 
+await run('product and market only ignore old lead preferences, sites and attachments', async ({fill,click,field,get,preview,receipt,upload})=>{
+  await fill(product,'暴力风扇')
+  await upload([front,spec])
+  await click('客户开发')
+  assert.equal(field('查找数量').value,'25')
+  await fill('目标客户','不应出现的旧偏好')
+  await click('已有官网名单')
+  await fill('客户官网名单','private.example.org')
+  await click('按市场找客户')
+  get('.taskPane .withLeads input').click()
+  await delay(0)
+  assert.ok(field('目标客户').disabled)
+  const t=await preview()
+  assert.deepEqual(brief(t),{市场:'美国（US）',商品:'暴力风扇',目标客户:'按商品品类匹配的当地经销商或专业零售商',目标有效企业数:25})
+  assert.doesNotMatch(t,/旧偏好|private[.]example|front.webp|image-1|spec-2/)
+  await click('提交到豆包')
+  const [job,...files]=await receipt('客户开发')
+  assert.equal(files.length,0)
+  assert.equal(job.text,t)
+})
+
 await run(
   'website list, market mode, switching and submission',
   async ({ fill, field, click, preview, receipt, events, get, text }) => {
@@ -412,7 +433,7 @@ await run(
     await click('客户开发')
     assert.equal(field('客户官网名单'), null)
     const market = brief(await preview())
-    assert.equal(market.最多企业数, 25)
+    assert.equal(market.目标有效企业数, 25)
     assert.equal(market.指定官网, undefined)
     await click('关闭')
     await click('已有官网名单')
@@ -422,7 +443,7 @@ await run(
     assert.match(task.text, /--prospects/)
     assert.doesNotMatch(task.text, /--campaign|--listing|--playbooks/)
     const data = brief(task.text)
-    assert.equal(data.最多企业数, undefined)
+    assert.equal(data.目标有效企业数, undefined)
     assert.deepEqual(data.指定官网, ['https://www.north.example.org/', 'https://trail.example.org/'])
   },
 )

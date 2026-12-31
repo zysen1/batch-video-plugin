@@ -72,7 +72,7 @@ test('campaign runs the case-study step before rendering and requires support fo
     method: 'auto',
   })
   for (const item of [
-    'spotdesk-product-studio-531',
+    'spotdesk-product-studio-534',
     '来源、日期和互动数',
     '无证据不能标热门',
     '测试方向',
@@ -140,9 +140,17 @@ test('research accepts just a name, retaining the case study and excluding rende
 })
 
 test('lead search and supplied companies are mutually exclusive, with public business contacts and drafts only', () => {
+  const cleanRun = reachBrief({...leads, product:'暴力风扇',listOpen:false,sites:'private.example.org',amount:undefined})
+  assert.equal(data(cleanRun).目标有效企业数,25)
+  assert.doesNotMatch(cleanRun,/private[.]example|最多企业数/)
+  assert.match(cleanRun,/targetCount 为 25、browserOnly:true/)
+  assert.match(cleanRun,/fit:\{source,quote\}/)
+  assert.match(cleanRun,/counts.qualified、counts.gap/)
+  assert.match(cleanRun,/申请表选项.*不能作为在售证据/)
+  assert.match(cleanRun,/不再轮询搜索引擎/)
   for (const amount of [10, 25, 50]) {
     const search = reachBrief({ ...leads, amount })
-    assert.equal(data(search).最多企业数, amount)
+    assert.equal(data(search).目标有效企业数, amount)
     assert.equal(data(search).指定官网, undefined)
     assert.match(search, /搜索匹配企业/)
   }
@@ -166,7 +174,7 @@ test('lead search and supplied companies are mutually exclusive, with public bus
     指定官网: ['https://north.example.org/', 'https://west.example.org/'],
   })
   for (const item of [
-    'spotdesk-acquisition-531',
+    'spotdesk-acquisition-534',
     '全部指定官网',
     '不额外找站',
     '--prospects --input',

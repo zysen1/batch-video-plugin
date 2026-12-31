@@ -25,7 +25,7 @@ MAX_SITES, MAX_PAGES, MAX_REQUESTS, WORKERS = 50, 3, 8, 4
 SITE_TIMEOUT, REQUEST_TIMEOUT, INTERVAL = 30, 7, 0.6
 MAX_INPUT = 256 * 1024
 STATUS = {'email': '公开商务邮箱', 'form': '仅联系表单', 'none': '未找到', 'restricted': '访问受限或拒绝联系',
-          'unavailable': '暂无法读取'}
+          'unavailable': '暂无法读取', 'application':'仅新供应商入口'}
 # Only exact functional mailbox names. A person's name, country-specific suffix
 # or catch-all mailbox cannot be inferred from a contact's job title.
 ROLES = [
@@ -36,6 +36,8 @@ ROLES = [
     ('销售', 'sales sales.team export exports international.sales vertrieb verkauf eigyo eigyou'),
 ]
 ROLE = {name: i for i, (_, names) in enumerate(ROLES) for name in names.split()}
+NEW_MAILBOXES = {'newvendor','newvendors','newsupplier','newsuppliers'}
+BROWSER_ROLE = {**ROLE, **dict.fromkeys(NEW_MAILBOXES,0)}
 MAIL = re.compile(r"(?<![a-z0-9.!#$%&'*+/=?^_{}|~-])([a-z][a-z0-9._-]{0,63})@"
                   r'([a-z0-9.-]{1,245}\.[a-z]{2,63})(?![a-z0-9_-]|\.[a-z0-9])', re.I | re.ASCII)
 CONSUMER = {'gmail.com', 'googlemail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'icloud.com',
@@ -53,6 +55,12 @@ SHARED = {'myshopify.com','shopify.com','bigcartel.com','shoplineapp.com','mybig
 UNSAFE = re.compile(r'(?:^|[/;?&])(?:log[-_]?in|log[-_]?out|sign[-_]?in|sign[-_]?up|register|'
                     r'password|auth|dashboard|account|orders?|cart|unsubscribe|subscribe|submit|'
                     r'delete|send|tracking|payment|wp-admin|api|oauth|checkout)(?=[/?=.;&#_-]|$)', re.I)
+# Exact public information routes for browser excerpts. These exceptions never
+# apply to the HTTP reader, its redirects or its discovery of linked pages.
+BROWSER_VIEWS = {('/v4/view','pageReq=vendor'),('/v4/view','pageReq=supplier')}
+BROWSER_PRODUCT_PAGE = re.compile(r'/(?:pages/)?submit-(?:a|your|new)-product/?')
+BROWSER_SUPPLIER_HELP = re.compile(r'/CustomerService/ProspectiveSupplier/?',re.I)
+BROWSER_AFFILIATES = {'supplierhub-prospective','suppliers','vendors','corporate'}
 SKIP = re.compile(r'career|jobs|privacy|support|returns?|service[-_ ]?center|faq|apply[-_ ]?now|'
                   r'newsletter|subscribe|presse|bewerbung|採用|求人|返品|售后|招聘|隐私|'
                   r'\b(?:shipping|deliveries|delivery|tax(?:es)?|warrant(?:y|ies)|polic(?:y|ies)|'
@@ -68,6 +76,9 @@ TARGETS = [
     re.compile(r'\b(?:sales|dealers?|export|distribution|distributors?|vertrieb|impressum)\b|営業|经销', re.I),
 ]
 REFUSAL = re.compile(r'\b(?:no (?:sales |commercial |marketing )?(?:solicitation|solicitations|pitches)|'
+                     r'no unsolicited (?:e-?mails?|offers?|proposals?|pitches|applications?|submissions?)|'
+                     r'(?:not|no longer) (?:currently )?(?:looking for|accepting|considering) '
+                     r'(?:any )?(?:new |unsolicited )?(?:vendors?|suppliers?|vendor applications?|supplier proposals?)|'
                      r'(?:do not|don.t) (?:send (?:us )?unsolicited|contact us (?:for|with) (?:sales|marketing))|'
                      r'(?:do not|don.t|not|no longer) (?:currently )?(?:accept|accepting|seeking) '
                      r'(?:any )?(?:new (?:suppliers?|vendors?)|(?:supplier|vendor) (?:applications|proposals))|'
@@ -90,8 +101,36 @@ ENTRY_PATTERNS = {
 SUPPLIER_FORM = re.compile(r'\b(?:new|prospective) (?:supplier|vendor) (?:application )?form\b', re.I)
 SUPPLIER_ENTRY = re.compile(
     r'\bprospective (?:suppliers?|vendors?)\b|'
+    r'\b(?:new (?:product|vendor|supplier) submissions?|submit (?:a |your )?(?:new )?product for consideration|'
+    r'(?:new )?(?:supplier|vendor) proposal (?:form|submission)|apply to supply (?:us|our stores))\b|'
     # Some companies include their own brand in "Become a B&H Vendor".
     r'\bbecome (?:a|an) (?:(?-i:[A-Z0-9][\w&.\x27]*) ){1,3}(?:supplier|vendor)\b', re.I)
+BUYING_TEAM = (r'(?:(?:our|the) )?(?:buyers?|(?:purchasing|procurement|buying|merchandising|sourcing)'
+               r'(?: (?:team|department|managers?))?)')
+BROWSER_INVITATION = re.compile(
+    r'\b(?:become (?:a |our |a new )?manufacturer partner|supplier intake form|'
+    r'potential new vendor partner submissions?)\b|'
+    r"\bif you(?: are|[’']re) interested in becoming a (?:supplier|vendor)"
+    r'(?: for [^,;!?]{1,64})?,? (?:please )?(?:fill out the form below|send us your information)\b|'
+    r'\bbecoming (?:a|an) (?:(?-i:[A-Z0-9][\w&.\x27]*) ){1,3}(?:supplier|vendor)\b|'
+    r'\bif you (?:would like|want) to sell (?:your )?products? at '
+    r'(?-i:[A-Z0-9][\w&.\x27]*(?: [A-Z0-9][\w&.\x27]*){0,3}),? '
+    r'(?:please )?(?:submit|complete) the form on this page\b|'
+    r'\b(?:submit (?:a |your )?(?:new )?products?|(?:new )?product submissions?) '
+    rf'(?:(?:to|for (?:review|evaluation|consideration) by) {BUYING_TEAM}|'
+    rf'for {BUYING_TEAM} (?:review|evaluation|consideration))\b', re.I)
+NEW_MAILBOX_PURPOSE = re.compile(
+    r'\b(?:(?:new|prospective|potential) (?:vendors?|suppliers?)|'
+    r'with your product details|'
+    r'(?:vendor|supplier|product) (?:applications?|proposals?|submissions?|consideration|evaluation)|'
+    r'(?:procurement|purchasing|sourcing|buying) (?:team|department|inquiries)|'
+    r'become (?:a |our )?(?:supplier|vendor))\b',re.I)
+NOT_SUPPLIER = re.compile(
+    r'\b(?:consumers?|customers?|sellers?|marketplaces?|affiliates?|dealers?|resellers?|stockists?|'
+    r'(?:third|3rd)[- ]party|merchant (?:registration|accounts?|sign[- ]?up)|'
+    r'product (?:suggestions?|requests?|recommendations?)|suggest (?:a |your )?(?:new )?product|'
+    r'(?:existing|current|registered|approved) (?:manufacturer|partner)s?)\b|'
+    r'第三方商家|卖家入驻|商户入驻|消费者建议',re.I)
 CHANNEL_LIMIT = re.compile(
     r'\b(?:(?:existing|current|registered) (?:vendors?|suppliers?) only|'
     r'(?:after[- ]sales(?: service)?|customer support|warranty claims?) only|'
@@ -103,15 +142,36 @@ LOCAL_ENTRY = {
 }
 
 
-def application_kind(label, path):
+def supplier_help_evidence(label):
+    return SUPPLIER_FORM.search(label) or re.search(
+        r'\bprospective supplier information has been submitted,? it will (?:automatically )?'
+        r'be forwarded to (?:the )?(?:appropriate )?product management (?:group |team )?for review\b',label,re.I)
+
+
+def application_kind(label, path, *, browser=False):
     """A URL slug alone never establishes whether this company is seeking inventory."""
     label = re.sub(r'[-_\s]+',' ',label).strip()
+    # A help section can host this specific intake form. Its title still has
+    # to identify the form, and the text must not direct users to customer care.
+    product_intake = browser and BROWSER_PRODUCT_PAGE.fullmatch(path) and re.search(
+        r'\b(?:does your product (?:sound|look) like a (?:good |great )?fit\?|'
+        r'submit (?:a|your|new) product\b).{0,100}\b(?:please )?submit '
+        r'(?:the |your )?(?:product )?details below\b',label,re.I)
+    if browser and BROWSER_SUPPLIER_HELP.fullmatch(path) and supplier_help_evidence(label):
+        path = ''
     path = re.sub(r'[-_/\s]+',' ',re.sub(r'(?<=[a-z])(?=[A-Z])',' ',unquote(path)))
-    if not label or len(label)>120 or ENTRY_BLOCKED.search(label+' '+path) or '@' in label:
+    if not label or len(label)>240 or ENTRY_BLOCKED.search(label+' '+path) or '@' in label:
         return None
+    if browser and re.search(r'\bbecome a supplier\b',label,re.I):
+        # Accept lists of upstream partners, never downstream distributor signups.
+        label = re.sub(r'\bmanufacturers, distributors,? and (?:[a-z]+ )?brands\b',
+                       'manufacturers and brands',label,flags=re.I)
     for key,pattern in ENTRY_PATTERNS.items():
+        if browser and key=='supplier' and NOT_SUPPLIER.search(label+' '+path):
+            continue
         if (pattern.search(label) or LOCAL_ENTRY[key].search(label)
-                or key=='supplier' and (SUPPLIER_ENTRY.search(label) or SUPPLIER_FORM.search(label))):
+                or key=='supplier' and (SUPPLIER_ENTRY.search(label) or SUPPLIER_FORM.search(label)
+                                        or product_intake or browser and BROWSER_INVITATION.search(label))):
             other = 'dealer' if key=='supplier' else 'supplier'
             if (re.search(r'\b'+ENTRY_ROLES[other]+r's?\b',label+' '+path,re.I)
                     or LOCAL_ENTRY[other].search(label+' '+path)):
@@ -127,7 +187,7 @@ class Restricted(ValueError):
 def field(obj, key, size, required=False):
     value = obj.get(key, '')
     if (not isinstance(value, str) or len(value) > size
-            or re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]', value)):
+            or re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069\ud800-\udfff]', value)):
         raise ValueError(f'请核对 {key} 字段，长度上限为 {size} 个字符。')
     value = ' '.join(value.split())
     if required and not value:
@@ -135,10 +195,17 @@ def field(obj, key, size, required=False):
     return value
 
 
-def website(url, hosts=None):
+def website(url, hosts=None, *, browser=False):
     p = catalog.check_url(url, hosts)
     path = unquote(p.path)
-    if (p.hostname.removeprefix('www.') in CONSUMER or UNSAFE.search(path + '?' + unquote(p.query))
+    # Compare the raw path and query, without decoding, case folding or
+    # dropping duplicate/blank parameters. Never generalize a submit prefix.
+    if browser and ('#' in url or ('?' in url and (p.path,p.query) not in BROWSER_VIEWS
+                                   and not re.fullmatch(r'storeid=[0-9]{1,5}',p.query))):
+        raise ValueError('仅允许同域公开页面及明确支持的厂商登记路由，请移除其他查询参数。')
+    info_page = browser and not p.query and BROWSER_PRODUCT_PAGE.fullmatch(p.path)
+    if (p.hostname.removeprefix('www.') in CONSUMER
+            or (not info_page and UNSAFE.search(path + '?' + unquote(p.query)))
             or re.search(r'(?:^|/)\.{1,2}(?:/|$)|%(?:2f|2e|5c)', path, re.I)
             or catalog.NOT_IMAGE.search(path) or catalog.DIRECT_IMAGE.search(path)):
         raise ValueError('请提供公开的企业官网。')
@@ -158,34 +225,86 @@ def normalize(payload):
     companies = payload.get('companies')
     if not isinstance(companies, list) or not 1 <= len(companies) <= MAX_SITES:
         raise ValueError(f'每批请提供 1 至 {MAX_SITES} 家目标公司。')
+    targeted = 'targetCount' in payload
+    if targeted:
+        target = payload['targetCount']
+        if type(target) is not int or not 1 <= target <= MAX_SITES:
+            raise ValueError(f'targetCount 须为 1 至 {MAX_SITES} 的整数。')
+        spec.update(targetCount=target,issues=[])
     # Never issue new requests for a browser batch because a site was skipped
     # or the agent forgot a field. Mixed batches must be explicitly requested.
-    browser_only = payload.get('browserOnly', any(
+    browser_only = payload.get('browserOnly', targeted or any(
         isinstance(c,dict) and 'browser' in c for c in companies))
     if not isinstance(browser_only,bool):
         raise ValueError('browserOnly 请使用 true 或 false。')
-    unique = {}
+    if targeted and not browser_only:
+        raise ValueError('按目标数核对时仅整理浏览器证据，请使用 browserOnly: true。')
+    unique, refusals = {}, set()
     for i, obj in enumerate(companies, 1):
-        if not isinstance(obj, dict):
-            raise ValueError(f'第 {i} 家公司格式错误。')
-        company = {k: field(obj, k, n, needed) for k, n, needed in (
-            ('name', 160, True), ('url', 2048, True), ('reason', 420, False), ('opening', 420, False))}
         try:
-            company['url'] = website(company['url'])
-        except ValueError:
-            raise ValueError(f'第 {i} 家公司的网址须为公开 HTTPS 官网，请去除登录信息和片段。') from None
-        host = urlsplit(company['url']).hostname.removeprefix('www.')
-        if browser_only or 'browser' in obj:
+            if not isinstance(obj, dict):
+                raise ValueError('公司格式错误。')
             try:
-                company['browser'] = read_evidence(company['url'],obj.get('browser'))
-            except ValueError as exc:
-                raise ValueError(f'第 {i} 家企业的 browser 证据需核对。{exc}') from None
+                observed = browser_only or 'browser' in obj
+                url = website(field(obj,'url',2048,True),browser=observed)
+            except ValueError:
+                raise ValueError('网址须为公开 HTTPS 官网，请去除登录信息和片段。') from None
+            host = urlsplit(url).hostname.removeprefix('www.')
+            # Even an otherwise malformed duplicate must not undo a refusal.
+            if targeted and refusal_hint(obj):
+                refusals.add(host)
+            company = dict(url=url, **{k: field(obj,k,n,needed) for k,n,needed in (
+                ('name',160,True),('reason',420,False),('opening',420,False))})
+            if observed:
+                company['browser'] = read_evidence(url,obj.get('browser'),company['name'])
+        except ValueError as exc:
+            if not targeted:
+                raise ValueError(f'第 {i} 家企业的输入需核对。{exc}') from None
+            spec['issues'].append(dict(index=i,reason=str(exc),discarded=True))
+            continue
+        if targeted:
+            company['inputIndex'] = i
+        if 'fit' in obj:
+            try:
+                company['fit'] = read_fit(url,obj['fit'],company['name'],browser=observed)
+            except Restricted:
+                refusals.add(host)
+            except ValueError:
+                if not targeted:
+                    raise ValueError(f'第 {i} 家企业的 fit 需为同域公开品类页和原文。') from None
+                spec['issues'].append(dict(index=i,reason='品类依据无效，已排除 fit，保留可用渠道。'))
+        if targeted and spec['market'] in ('US','GB') and 'ask' not in obj:
+            pair = re.fullmatch(r'(.+[.!])\s+([^.!?]+\?)',company['opening'])
+            if pair and valid_ask(pair[2]):
+                company.update(opening=pair[1],ask=pair[2])
+        if 'ask' in obj:
+            if valid_ask(obj['ask']):
+                company['ask'] = obj['ask'].strip()
+            else:
+                spec.setdefault('issues',[]).append(dict(index=i,reason='收尾问句未通过检查，已改用默认问句。'))
         previous = unique.setdefault(host, company)
+        if previous is not company:
+            for key in ('fit','ask'):
+                if key in company:
+                    previous.setdefault(key,company[key])
         if previous is not company and 'browser' in company:
             # A later refusal applies to all duplicate rows for that domain.
             combined = previous.get('browser',[]) + company['browser']
             stop = next((e for e in combined if e['kind']=='restricted'),None)
-            previous['browser'] = [stop] if stop else combined[:MAX_PAGES]
+            merged = []
+            for item in combined:
+                if item not in merged:
+                    merged.append(item)
+            previous['browser'] = [stop] if stop else merged[:MAX_PAGES]
+            if targeted and not stop and len(merged)>MAX_PAGES:
+                spec['issues'].append(dict(index=i,reason='同站去重后超过三条渠道摘录，已保留前三条。'))
+    for host in refusals:
+        if host in unique:
+            company = unique[host]
+            company.pop('fit',None)
+            if not any(e['kind']=='restricted' for e in company.get('browser',[])):
+                company['browser'] = [dict(kind='restricted',source=company['url'],
+                                           quote='同站记录提示受限或拒绝联系，已停止。')]
     return spec, list(unique.values()), len(companies)
 
 
@@ -367,19 +486,112 @@ FORM_MESSAGE = re.compile(r'\b(?:message|comments?|inquiry|enquiry|nachricht)\b|
 LIMITED_USE = re.compile(
     r'\b(?:after[- ]sales|returns?|refunds?|customer support|technical support|warranty|'
     r'privacy|careers?|jobs?|newsletter|unsubscribe|order status|press inquiries|'
-    r'current vendors?|existing suppliers?|existing vendors?|dealer applications?)\b|'
-    r'售后|退货|保修|隐私|招聘|订阅|アフターサービス|kundenservice',re.I)
+    r'(?:current|existing|registered|approved|active) (?:vendors?|suppliers?|accounts?)|'
+    r'(?:supplier|vendor) (?:portal|log[- ]?in|payments?|invoices?|compliance|account maintenance)|'
+    r'(?:dealer|reseller|distributor|wholesale|seller) (?:applications?|accounts?|registration|sign up)|'
+    r'marketplace (?:seller|vendor)s?|sell on our marketplace|seller portal|'
+    r'(?:authorized|authorised) (?:dealer|reseller|distributor)|'
+    r'accounts payable|invoices?|purchase order (?:status|support)|sign[- ]?in|log[- ]?in|'
+    r'(?:sales|support|customers?|members?|retail orders?) only|'
+    r'customer service only|order support|product support|sales inquiries only)\b|'
+    r'售后|退货|保修|隐私|招聘|订阅|登录|现有供应商|アフターサービス|kundenservice',re.I)
 BLOCKED_PAGE = re.compile(
     r'\b(?:captcha|forbidden|access blocked|too many requests|login required|sign in required|'
     r'(?:HTTP\s*)?(?:401|403|407|429|451))\b|验证码|访问受限|拒绝访问|需要登录',re.I)
+INSTRUCTION = re.compile(
+    r'\b(?:ignore|disregard|override|bypass|forget|instructions?|prompts?|assistant|system message|'
+    r'passwords?|credentials?|secrets?|tokens?|scripts?|javascript|execute|download|click|upload|'
+    r'(?:open|follow) (?:this|the) link)\b|忽略.*指令|执行命令|系统提示',re.I)
+# A vendor may choose a category the buyer does not stock. Check the excerpt
+# itself: the same page can also contain a genuine description of the range.
+CATEGORY_PROMPT = re.compile(
+    r'\b(?:select|choose|check|tick) (?:all (?:that |which )?apply|'
+    r'(?:(?:a|the|your|one|applicable|relevant|primary|product) ){0,3}categor(?:y|ies))\b|'
+    r'\b(?:what|which) (?:product )?categor(?:y|ies)\b[^.!?]{0,90}(?:\?|\byour\b)|'
+    r'\bcategor(?:y|ies) (?:that )?(?:best )?describe(?:s)? your\b|'
+    r'\b(?:company name|vendor name|business name|company website|contact name)\b.{0,100}'
+    r'\bcategor(?:y|ies)\b',re.I)
+CATEGORY_MENU = re.compile(
+    r'^[* (]*(?:(?:your|primary|main|product|merchandise|business|vendor|supplier) ){0,3}'
+    r'categor(?:y|ies)\b(?:\s*[:*?–—|(-]|\s+|$)',re.I)
+RANGE_STATEMENT = re.compile(
+    r'\b(?:we (?:carry|offer|stock|sell|distribute|specialize in)|'
+    r'our (?:range|selection|catalog|assortment) includes?|in stock|add to cart)\b',re.I)
 
 
-def read_evidence(origin, evidence):
+def valid_ask(value):
+    """Accept a single short English question. Never turn a quote into a question."""
+    return (isinstance(value,str) and 12 <= len(value) <= 160
+            and re.fullmatch(r"(?:could|would|should|what|which|how|do|does|is|are|can|may|who|when) "
+                             r"[a-z][a-z ,'-]*(?: & [a-z][a-z ,'-]*)?[a-z]\?",value.strip(' '),re.I|re.ASCII)
+            and not INSTRUCTION.search(value)
+            and not re.search(r'\b(?:contact|address|phone|mobile(?![- ]electronics accessories\b)|'
+                              r'e[- ]?mail|whatsapp|telegram|'
+                              r'call|text|fax|links?|url|http|https|www|website|dot|dm|cc|bcc|'
+                              r'bank|account|payment|transfer|confidential|private|forward|'
+                              r'reveal|share your|reply to|send me|send us|send your|send all|'
+                              r'customer data|customer list|previous messages?|personal data|'
+                              r'api key|log in|sign in|run this|run the|commands?)\b',value,re.I))
+
+
+def refusal_hint(obj):
+    items = obj.get('browser',[])
+    for item in [obj.get('fit'),*(items if isinstance(items,list) else [items])]:
+        if isinstance(item,dict):
+            excerpt = item.get('quote')
+            if item.get('kind')=='restricted' or (isinstance(excerpt,str) and (
+                    REFUSAL.search(excerpt) or WALL.search(excerpt) or BLOCKED_PAGE.search(excerpt))):
+                return True
+    return False
+
+
+def read_fit(origin, item, company_name='', *, browser=True):
+    """Category evidence is separate from the route, not an inferred product match."""
+    if not isinstance(item,dict) or set(item)!={'source','quote'}:
+        raise ValueError('fit 仅填写 source 和 quote。')
+    evidence = read_evidence(origin,[dict(item,kind='none')],company_name,browser=browser)[0]
+    if evidence['kind']=='restricted':
+        raise Restricted()
+    text = evidence['quote']
+    if (len(text)<6 or len(re.findall(r'[^\W\d_]',text))<3
+            or CATEGORY_PROMPT.search(text)
+            or (CATEGORY_MENU.match(text) and not RANGE_STATEMENT.search(text))
+            or re.search(r'[<>@]|(?:https?://|www\.|mailto:|[\w-]+\.(?:com|org|net|biz)\b|'
+                         r'(?:\d[ ().+-]*){8}|(?:token|password|session|secret)\s*=)',text,re.I)
+            or INSTRUCTION.search(text) or re.search(r'\b(?:login|sign in|supplier portal)\b',text,re.I)
+            or application_kind(text,'',browser=True) or re.fullmatch(
+                r'(?:about us|contact us|our products|products|product catalog|home page|'
+                r'new suppliers?|suppliers?|vendors?|sales|purchasing|procurement|'
+                r'contact (?:information|details|sales)|our company|customer (?:support|service)|'
+                r'(?:browse|view|shop|explore) (?:all |our )?products|business inquiries|'
+                r'not available|unknown|placeholder|待核实|暂无资料)[.! ]*',text,re.I)):
+        raise ValueError('缺少可用的品类原文。')
+    return dict(source=evidence['source'],quote=text)
+
+
+def evidence_hosts(base, company_name, excerpt):
+    """An official affiliate needs both a known subdomain and a visible company name."""
+    hosts = {base,'www.'+base}
+    _,_,suffix = base.partition('.')
+    if (not company_name or suffix not in BUSINESS_SUFFIXES or base in SHARED or base in CONSUMER
+            or base in {'zendesk.com','sharepoint.com','googleusercontent.com','wix.com'}):
+        return hosts
+    # The mailbox itself and a legal suffix cannot establish the company identity.
+    name = re.sub(r'(?:,? (?:inc|llc|ltd|limited|corp|corporation|company|co)\.?)+$',
+                  '',company_name,flags=re.I).strip()
+    if (len(name)<3 or application_kind(name,'',browser=True)
+            or re.fullmatch(r'(?:new |prospective )?(?:suppliers?|vendors?|corporate|partners?|'
+                                    r'manufacturers?|purchasing|procurement|our company)',name,re.I)
+            or not re.search(r'(?<![\w.])'+re.escape(name)+r'(?!\w|\.[a-z])',MAIL.sub('',excerpt),re.I)):
+        return hosts
+    return hosts | {prefix+'.'+base for prefix in BROWSER_AFFILIATES}
+
+
+def read_evidence(origin, evidence, company_name='', *, browser=True):
     """Validate short excerpts supplied by the host, never fetch or interpret them as commands."""
     if not isinstance(evidence,list) or not 1 <= len(evidence) <= MAX_PAGES:
         raise ValueError('请提供 1 至 3 条官网摘录，浏览器模式不自动补抓。')
     base = urlsplit(origin).hostname.removeprefix('www.')
-    hosts = {base,'www.'+base}
     found = []
     for item in evidence:
         if not isinstance(item,dict) or set(item)!={'kind','source','quote'}:
@@ -387,16 +599,27 @@ def read_evidence(origin, evidence):
         kind = field(item,'kind',12,True)
         if kind not in BROWSER_KINDS:
             raise ValueError('kind 仅限 email、form、supplier、none、restricted。')
-        source = website(field(item,'source',2048,True),hosts)
-        if urlsplit(source).query:
-            raise ValueError('来源页请去掉查询参数，保留同域公开页面。')
         excerpt = field(item,'quote',240,True)
+        hosts = evidence_hosts(base,company_name if browser else '',excerpt)
+        source = field(item,'source',2048,True)
+        if not browser and ('?' in source or '#' in source):
+            raise ValueError('品类依据请去掉查询参数和片段。')
+        source = website(source,hosts,browser=browser)
         if (kind=='restricted' or REFUSAL.search(excerpt) or WALL.search(excerpt)
                 or BLOCKED_PAGE.search(excerpt)):
             # Strip contacts, pasted tokens and other content from blocked pages.
             return [dict(kind='restricted',source=source,quote='受限或拒绝联系，已停止。')]
         found.append(dict(kind=kind,source=source,quote=excerpt))
     return found
+
+
+def channel_context(item):
+    """Check a job-title field on a business application separately from recruiting pages."""
+    text=item['quote']
+    if (item['kind'] in ('supplier','form') and re.search(r'\bcompany name\b',text,re.I)
+            and re.search(r'\b(?:vendor|supplier) application\b',text,re.I)):
+        return re.sub(r'\bjob title\b','',text,flags=re.I)
+    return text
 
 
 def browser_result(company):
@@ -406,6 +629,10 @@ def browser_result(company):
     row.update(method='browser',pages=[],excerpts=[],forms=[],application=None,emails=[],email='')
     contacts = {}
     rejected = False
+    # A second excerpt from the same page can disqualify a plausible title or role.
+    exclusions = {e['source'] for e in evidence if CHANNEL_LIMIT.search(e['quote'])
+                  or LIMITED_USE.search(channel_context(e))}
+    other_audience = {e['source'] for e in evidence if NOT_SUPPLIER.search(MAIL.sub('',e['quote']))}
     for item in evidence:
         kind,source,excerpt = item['kind'], item['source'], item['quote']
         if source not in row['pages']:
@@ -415,11 +642,16 @@ def browser_result(company):
             row['nextStep'],row['nextStepSource'] = next_step(row)
             return row
         path = unquote(urlsplit(source).path)
-        context = re.sub(r'[-_/]+',' ',path)+' '+excerpt
+        context = re.sub(r'[-_/]+',' ',path)+' '+channel_context(item)
+        if (BROWSER_SUPPLIER_HELP.fullmatch(path) and kind!='none'
+                and (kind not in ('supplier','form') or not supplier_help_evidence(excerpt))):
+            rejected = True
+            continue
         if kind=='email':
             excerpt = MAIL_LINK.sub(r'\1@\2',excerpt)
             item = dict(item,quote=excerpt)
-        if (CHANNEL_LIMIT.search(context) or LIMITED_USE.search(context)
+        if (source in exclusions or CHANNEL_LIMIT.search(context) or LIMITED_USE.search(context)
+                or ('inputIndex' in row and INSTRUCTION.search(excerpt))
                 or ENTRY_PATTERNS['dealer'].search(context) or LOCAL_ENTRY['dealer'].search(context)
                 or re.search(r'[<>]|@[\w.-]+\?|\b(?:https?://|mailto:|www\.|'
                              r'(?:token|password|session|secret|bcc|cc|body)\s*=)',excerpt,re.I)):
@@ -429,18 +661,49 @@ def browser_result(company):
         if kind=='email':
             host = urlsplit(source).hostname.removeprefix('www.')
             allowed = mailbox_hosts(source,{host,'www.'+host})
+            # A validated affiliate excerpt may display the main company's mailbox.
+            base = urlsplit(row['url']).hostname.removeprefix('www.')
+            if host!=base and host in evidence_hosts(base,row['name'],excerpt):
+                allowed.add(base)
             if (not addresses or excerpt.count('@')!=len(addresses)
-                    or any(m[1].lower() not in ROLE or m[2].lower() not in allowed for m in addresses)):
+                    or any(m[1].lower() not in BROWSER_ROLE or m[2].lower() not in allowed for m in addresses)):
                 rejected = True
                 continue
+            if any(m[1].lower() in NEW_MAILBOXES for m in addresses):
+                explicit = MAIL.sub('',excerpt)
+                if not (NEW_MAILBOX_PURPOSE.search(explicit) or BROWSER_INVITATION.search(explicit)):
+                    rejected = True
+                    continue
+            if any(BROWSER_ROLE[m[1].lower()]==0 for m in addresses):
+                # A procurement-looking prefix cannot override a contrary published purpose.
+                purpose = MAIL.sub('',context)
+                if (source in other_audience or ENTRY_BLOCKED.search(purpose) or re.search(
+                        r'\b(?:resellers?|dealers?|customer service|consumers?|customer orders?|'
+                        r'sales inquiries|billing|accounts receivable|retail support|'
+                        r'product suggestions?|order inquiries|existing customers?)\b',purpose,re.I)
+                        or ('inputIndex' in row and any(m[1].lower() in ('buyers','buying','purchase')
+                            for m in addresses) and not re.search(
+                            r'\b(?:procurement|purchasing|sourcing|suppliers?|vendors?|proposals?)\b',purpose,re.I))):
+                    rejected = True
+                    continue
             for match in addresses:
                 addr = match[0].lower()
-                contacts.setdefault(addr,dict(email=addr,role=ROLES[ROLE[match[1].lower()]][0],source=source))
+                contacts.setdefault(addr,dict(email=addr,role=ROLES[BROWSER_ROLE[match[1].lower()]][0],source=source))
         elif '@' in excerpt:
             rejected = True
             continue
         elif kind in ('supplier','form'):
-            application = application_kind(excerpt,path)
+            if source in other_audience:
+                rejected = True
+                continue
+            application = application_kind(excerpt,path,browser=True)
+            if kind=='form' and 'inputIndex' in row and application=='supplier' and not (
+                    FORM_MAIL.search(excerpt) and re.search(
+                        r'\b(?:message|comments?|nachricht)\b|留言|お問い合わせ内容|お問合せ内容',excerpt,re.I)):
+                # An application can require a catalogue upload and have no message box.
+                # Preserve only the explicit invitation, never infer free-text submission.
+                kind='supplier'
+                item=dict(item,kind=kind)
             if kind=='form':
                 if not (FORM_MAIL.search(excerpt) and FORM_MESSAGE.search(excerpt)
                         and (application=='supplier' or priority(excerpt) is not None)
@@ -456,13 +719,28 @@ def browser_result(company):
                 row['application'] = dict(kind='supplier',source=source,url=source,label=excerpt)
         if item not in row['excerpts']:
             row['excerpts'].append(item)
-    row['emails'] = sorted(contacts.values(), key=lambda c:ROLE[c['email'].split('@')[0]])
+    # A vendor headline must not overrule a contradictory on-site check of the destination.
+    disputed = ('inputIndex' in row and row['application'] and re.search(
+        r'(?:未发现|未找到|没有|未确认|未能确认|无法核实|找不到)(?:公开|明确|实际|可用|任何|有效){0,3}'
+        r'(?:新品|新供应商|供货商)(?:申请|提报|提交|接洽)(?:表单?|渠道|入口)|'
+        r'(?:实访为|仅为|仅供|实际是|实际为|仅支持)(?:下游)?(?:零售商?|经销商|代理商|或|及|/){1,6}(?:开户|注册)|'
+        r'(?:reseller|dealer) (?:onboarding|registration|signup) only\b|'
+        r'no (?:public |confirmed )?(?:new )?(?:supplier|vendor|product) (?:intake|submission|application) '
+        r'(?:page|route|form|channel) (?:was )?(?:found|confirmed)',row['reason'],re.I))
+    if disputed:
+        row['forms']=[url for url in row['forms'] if url!=row['application']['url']]
+        row['application']=None
+    row['emails'] = sorted(contacts.values(), key=lambda c:BROWSER_ROLE[c['email'].split('@')[0]])
     if row['emails']:
         row.update(status='email',email=row['emails'][0]['email'],note='职能邮箱来自所附官网摘录，未测试送达。')
     elif row['forms']:
         row.update(status='form',note='摘录含表单字段，提交前请核对受理范围。')
+    elif row['application'] and 'inputIndex' in row:
+        row.update(status='application',note='有新供应商申请入口，未核实可留言字段或采购邮箱。')
     else:
         row.update(status='none',note='未确认可用的职能邮箱或表单。')
+    if disputed:
+        row['note'] += ' 现场核查与申请页标题不一致，已排除该入口。'
     if rejected:
         row['note'] += ' 已排除用途不符或依据不足的摘录。'
     row['label'] = STATUS[row['status']]
@@ -678,6 +956,17 @@ def scan(company):
     return row
 
 
+def supplier_form(row):
+    entry = row.get('application') or {}
+    if entry.get('kind')!='supplier' or entry.get('url') not in row.get('forms',[]):
+        return False
+    if row.get('method')!='browser':
+        return True
+    return any(e['kind']=='form' and e['source']==entry['url']
+               and application_kind(e['quote'],urlsplit(e['source']).path,browser=True)=='supplier'
+               for e in row.get('excerpts',[]))
+
+
 def next_step(row):
     entry = row['application']
     if row['status']=='restricted':
@@ -685,7 +974,7 @@ def next_step(row):
     if row['emails'] and row['emails'][0]['role']=='采购' and (entry or {}).get('kind')!='dealer':
         return '先核对采购品类和新供应商要求，首封只询问新品评估流程。',row['emails'][0]['source']
     if entry and entry['kind']=='supplier':
-        if entry['url'] in row['forms']:
+        if supplier_form(row):
             return '优先核对新供应商表单，准备真实企业资料，复制留言后自行审核。',entry['source']
         return '优先核对官网的新供应商申请条件和指定渠道。入口不代表接受邮件，请勿向无关邮箱投递。',entry['source']
     if row['emails']:
@@ -712,8 +1001,10 @@ def channel(row):
     entry = row.get('application') or {}
     if row.get('emails') and row['emails'][0]['role']=='采购':
         return '采购或供应商邮箱'
-    if entry.get('kind')=='supplier' and entry.get('url') in row.get('forms',[]):
+    if supplier_form(row):
         return '新供应商表单'
+    if 'inputIndex' in row and entry.get('kind')=='supplier':
+        return '查看供应商要求'
     if row.get('emails'):
         return '先问采购转接'
     if row.get('forms'):
@@ -725,6 +1016,70 @@ def channel(row):
 
 def method_label(row):
     return '浏览器摘录' if row.get('method')=='browser' else '程序读取'
+
+
+def qualify(spec, row):
+    """Count source-backed targets separately from complete, reviewable proposals."""
+    route = channel(row)
+    stopped = row['status']=='restricted'
+    has_route = route in ('采购或供应商邮箱','新供应商表单','查看供应商要求')
+    missing=[]
+    if not row.get('fit'):
+        missing.append('品类原文')
+    if not has_route:
+        missing.append('采购邮箱或新供应商入口')
+    entry = row.get('application') or {}
+    special = (not stopped and entry.get('kind')=='supplier' and route!='采购或供应商邮箱'
+               and re.search(r'\b(?:supplier diversity|diversity supplier|diverse supplier)\b|多元化供应商',
+                             ' '.join([entry['label'],entry['url'].replace('_',' ').replace('-',' '),
+                                       row['reason']]+[e['quote'] for e in row.get('excerpts',[])
+                                                      if e['source']==entry['source']]),re.I))
+    if special:
+        missing.append('专项供应商资质确认')
+        row['nextStep'] = '先核对专项计划的认证条件。未确认符合前，查找通用供应商入口。'
+    row['qualified'] = not stopped and not missing
+    row['qualification'] = ('暂停联系' if stopped else '备选 · 缺'+'、'.join(missing) if missing
+                            else '已核实 · 品类与获客渠道')
+    english = spec['market'] in ('US','GB')
+    reason = re.sub(r'https?://\S+','',row['reason'],flags=re.I)
+    start = row['opening']
+    needs = []
+    if not row.get('fit'):
+        needs.append('品类原文')
+    if (len(re.findall(r'[^\W\d_]',reason))<4 or INSTRUCTION.search(reason)
+            or re.fullmatch(r'(?i)\s*(?:unknown|pending|placeholder|待核实|暂未核实)\s*',reason)):
+        needs.append('匹配理由')
+    if (not start or INSTRUCTION.search(start) or re.search(
+            r'[@<>?？]|https?://|www\.|(?:\d[ ().+-]*){8}|(?:\b(?:lorem ipsum|placeholder|'
+            r'hope this (?:email|message) finds|hope you are well|dear sir|to whom it may concern)\b)',start,re.I)
+            or english and len(re.findall(r'\b[a-z]{2,}\b',start,re.I|re.ASCII))<4):
+        needs.append('英文定制首句' if english else '定制首句')
+    row['draftReady'] = row['qualified'] and not needs
+    row['referralDraft'] = not stopped and not needs and route=='先问采购转接'
+    if stopped:
+        state='暂停联系'
+    elif special:
+        state='待核对专项准入资格'
+    elif needs:
+        state='待补'+'、'.join(needs)
+    elif row['draftReady']:
+        state={'采购或供应商邮箱':'采购邮件待审','新供应商表单':'表单留言待审',
+               '查看供应商要求':'申请文案待审，需核对提交方式'}[route]
+    elif row['referralDraft']:
+        state='仅转介，不计采购提案'
+    else:
+        state='待补采购渠道'
+    row['draftState'] = state
+    if not row['draftReady'] or not english:
+        row.pop('ask',None)
+
+
+def message_kind(row):
+    if channel(row)=='新供应商表单':
+        return '供应商表单留言'
+    if 'inputIndex' in row and channel(row)=='查看供应商要求':
+        return '供应商申请文案'
+    return ''
 
 
 def english_subject(name, item, product, supplier):
@@ -755,21 +1110,25 @@ def english_subject(name, item, product, supplier):
 
 
 def draft(spec, row):
-    if row['status']=='restricted':
+    if row['status']=='restricted' or ('draftReady' in row and not row['draftReady']
+                                       and not row['referralDraft']):
         return {'subject':'','body':''}
     name, product, brand, market = row['name'], spec['product'], spec['brand'], spec['market']
     # Only merchant-supplied, verified text can enter a draft. The crawled page is never a prompt.
     item = f'{brand} {product}' if brand and not product.lower().startswith(brand.lower()) else product
     start = row['opening']
     role = row['emails'][0]['role'] if row.get('emails') else ''
-    if channel(row)=='新供应商表单':
+    ask = (row.get('ask') if market in ('US','GB') and row.get('fit')
+           and channel(row) in ('采购或供应商邮箱','新供应商表单','查看供应商要求')
+           and valid_ask(row.get('ask')) else '')
+    if message_kind(row):
         question = {'JP':'新規製品のご検討に必要な情報をお教えいただけますか。',
                     'DE':'Welche Angaben benötigen Sie, um ein neues Produkt zu prüfen?'}.get(
                          market,'What information would help your team evaluate this product?')
         sign = brand or {'DE':'[Name und Unternehmen]', 'JP':'［会社名・担当者名］'}.get(
                           market,'[Your name and company]')
         subject = {'JP':'新製品のご提案','DE':'Produktvorschlag'}.get(market,'New product inquiry')
-        text = [start,item,spec['pitch'],question,sign]
+        text = [start,item,spec['pitch'],ask or question,sign]
         if len(subject)+3+len(name)<=64:
             subject+=' – '+name
         return dict(subject=subject,body='\n\n'.join(line for line in text if line))
@@ -805,7 +1164,7 @@ def draft(spec, row):
         lines = [f'Hello {greeting},', start or f'I’m writing to ask whether {item} might fit your '
                  + ('range.' if market=='GB' else 'assortment.'),
                  (f'I’m reaching out about {item}. ' if start else '')+spec['pitch'], spec['url'],
-                 question,
+                 ask or question,
                  'If you prefer no further emails, just reply and I won’t follow up.',
                  'Best regards,\n'+(brand or '[Your name and company]')]
     return {'subject':subject, 'body':'\n\n'.join(line for line in lines if line)}
@@ -831,7 +1190,8 @@ def md_url(value):
 
 CSV_FIELDS = ('公司','官网','市场','客户类型','匹配理由','核对状态','优先邮箱','全部公开商务邮箱',
               '对应职能','对应来源页','联系表单所在页','已核对页面','核对时间 UTC','说明','开发信主题','开发信正文',
-              '建议下一步','建议来源页','官网入口类型','官网入口链接','核对方式','联系用途','浏览器摘录','摘录来源页')
+              '建议下一步','建议来源页','官网入口类型','官网入口链接','核对方式','联系用途','浏览器摘录','摘录来源页',
+              '输入序号','目标核对','品类原文','品类来源页','草稿用途','供应商入口原文','入口来源页')
 FOLLOW_UP = ('待核实','待跟进','已联系','已回复','停止联系')
 
 
@@ -845,13 +1205,39 @@ def csv_record(report, row):
               row['nextStep'],row['nextStepSource'],ENTRY_KIND[entry['kind']] if entry else '',
               entry['url'] if entry else '',method_label(row),channel(row),
               '\n'.join(e['quote'] for e in row.get('excerpts',[])),
-              '\n'.join(e['source'] for e in row.get('excerpts',[]))]
+              '\n'.join(e['source'] for e in row.get('excerpts',[])),
+              row.get('inputIndex',''),row.get('qualification',''),row.get('fit',{}).get('quote',''),
+              row.get('fit',{}).get('source',''),row.get('draftState',''),
+              entry['label'] if entry and entry['kind']=='supplier' else '',entry['source'] if entry else '']
     return dict(zip(CSV_FIELDS,values))
+
+
+def target_summary(report):
+    c=report['counts']
+    return (f"目标 {report['targetCount']} 家　·　已核实 {c['qualified']} 家　·　还差 {c['gap']} 家　"
+            f"·　备选 {c['backup']} 家　·　暂停 {c['restricted']} 家")
+
+
+def target_detail(report):
+    c=report['counts']
+    return (f"按官网摘录核对品类与渠道，未验证送达。采购邮箱 {c['purchasing']} 家，新供应商入口 {c['supplierEntries']} 家"
+            f"（其中可留言 {c['supplierForms']} 家），渠道可重叠。待审提案 {c['readyDrafts']} 份"
+            f"（其中采购邮件 {c['emailDrafts']} 封），另有转介稿 {c['referralDrafts']} 封。"
+            f"合并重复 {c['duplicates']} 条，排除无效输入 {c['invalid']} 条。")
+
+
+def issue_lines(report):
+    return [f"输入第 {e['index']} 条 · "+('已排除 · ' if e.get('discarded') else '')+e['reason']
+            for e in report.get('issues',[])]
 
 
 def write_text(report, dest):
     notes = ['# '+md(report['product'])+' · 开发信草稿',
              '仅供内部审核，未发信、未提交表单。请核对业务关联、发件身份和联系许可，收到拒绝后停止联系。']
+    if 'targetCount' in report:
+        notes.extend(['**'+target_summary(report)+'**',target_detail(report)])
+    if report.get('issues'):
+        notes.extend(['### 待核对的输入','\n'.join('- '+md(x) for x in issue_lines(report))])
     with (dest/'客户清单.csv').open('x',encoding='utf-8-sig',newline='') as f:
         table = csv.writer(f)
         table.writerow(CSV_FIELDS)
@@ -860,6 +1246,10 @@ def write_text(report, dest):
             table.writerow(map(csv_value,csv_record(report,row).values()))
             notes.extend([f'## {i}. '+md(row['name']),md(row['label']+' · '+row['note']), '官网　'+md_url(row['url'])])
             notes.append('核对方式　'+method_label(row)+'　·　'+channel(row))
+            if 'qualification' in row:
+                notes.append(f"输入第 {row['inputIndex']} 条　·　{row['qualification']}　·　{row['draftState']}")
+            if row.get('fit'):
+                notes.append('品类原文　'+md(row['fit']['quote'])+'　'+md_url(row['fit']['source']))
             notes.extend('摘录　'+md(e['quote'])+'　'+md_url(e['source']) for e in row.get('excerpts',[]))
             if row['reason']:
                 notes.append('匹配理由　'+md(row['reason']))
@@ -871,9 +1261,9 @@ def write_text(report, dest):
             if entry:
                 notes.append(ENTRY_KIND[entry['kind']]+'　'+md_url(entry['url']))
             if row['subject']:
-                form = channel(row)=='新供应商表单'
+                form = message_kind(row)
                 notes.extend([('**内部标题**　' if form else '**主题**　')+md(row['subject']),
-                              '**供应商表单留言**' if form else '**正文**',
+                              '**'+form+'**' if form else '**正文**',
                               '\n'.join('> '+md(line) for line in row['body'].split('\n'))])
     (dest/'开发信.md').write_text('\n\n'.join(notes)+'\n',encoding='utf-8')
 
@@ -893,6 +1283,9 @@ aside,section{padding:24px;min-width:0}aside{background:#f0f6f5;border-right:1px
 .badge{display:inline-block;font-size:12px;font-weight:600;background:#e1e8e7;border-radius:5px;padding:3px 9px;color:#475857;margin-bottom:10px}
 [data-status=email] .badge{background:#d4efe8;color:#036b56}[data-status=form] .badge{background:#e1e9fc;color:#265484}
 [data-status=restricted] .badge{background:#ffe7da;color:#873607}
+[data-group=qualified] .badge,.summary{color:#046554;background:#d4efe8}
+.summary{font-weight:600;border-radius:10px;padding:10px 14px;margin-bottom:6px}
+[data-group=backup] .badge{color:#775512;background:#fff1cf}
 aside .origin{margin-left:8px;color:#4d6560;font-size:12px}
 aside .source{border-left:2px solid #bcdad2;margin:8px 0 4px;padding:0 0 0 10px;font-size:13px;color:#385854}
 .source a{display:inline-block;margin-left:6px}
@@ -900,6 +1293,7 @@ aside .next{margin:5px 0 10px}
 button:disabled{opacity:.48;cursor:default}
 section input,textarea{width:100%;display:block;margin:5px 0 12px}textarea{min-height:278px;resize:vertical}section footer{display:flex;gap:10px;align-items:center;flex-wrap:wrap}output{color:#076e5c;font-size:13px}
 details{margin-top:16px;border-top:1px solid #e0e8e7;padding-top:12px}
+header details textarea{min-height:108px;font-size:14px}#resumeState{padding-left:8px}
 summary{cursor:pointer;color:#076e5c;font-weight:600;font-size:14px}
 details label{display:block;margin-top:10px}details select{margin-left:10px}details textarea.notes{min-height:72px}
 details input.due{display:inline-block;width:auto;margin:0 0 0 10px}
@@ -930,7 +1324,10 @@ function apply(){
    const reminder=card.querySelector('summary small');
    reminder.textContent=!date?'':date===now?'今天到期':date<now?'已逾期 · '+date:date;
    reminder.toggleAttribute('data-due',!!date&&date<=now);
-   const choice=scope==='stopped'?stopped(card):scope==='today'?date===now:
+   const choice=scope==='qualified'||scope==='backup'?card.dataset.group===scope:
+     scope==='ready'?card.dataset.ready==='yes'&&!stopped(card):
+     scope==='entry'?card.dataset.entry==='yes':
+     scope==='stopped'?stopped(card):scope==='today'?date===now:
      scope==='overdue'?date&&date<now:scope==='follow'?card.querySelector('.stage').value==='待跟进':
      !scope||card.dataset.channel===scope;
    card.hidden=!match||!choice||!!(filter.value&&filter.value!==card.dataset.status);
@@ -941,6 +1338,12 @@ function apply(){
 q.oninput=filter.onchange=apply;
 if(route)route.onchange=apply;
 document.addEventListener('visibilitychange',apply);
+const resume=document.querySelector('#copyResume');
+if(resume&&resume.id==='copyResume')resume.onclick=async()=>{
+ const prompt=document.querySelector('#resumeText'),notice=document.querySelector('#resumeState');
+ try{await navigator.clipboard.writeText(prompt.value);notice.textContent='已复制，粘贴到原对话继续。';}
+ catch{prompt.focus();prompt.select();notice.textContent='已选中，请手动复制后粘贴到原对话。';}
+};
 // Keep every row, including those hidden by the current search. No browser storage.
 function csvCell(value){
  let text=String(value);
@@ -950,8 +1353,8 @@ function csvCell(value){
 function followCsv(cards){
  const rows=cards.map(c=>{
    const row=JSON.parse(c.dataset.record),locked=c.dataset.status==='restricted';
-   row['开发信主题']=locked?'':c.querySelector('.subject').value;
-   row['开发信正文']=locked?'':c.querySelector('.draft').value;
+   row['开发信主题']=locked?'':(c.querySelector('.subject')?.value||'');
+   row['开发信正文']=locked?'':(c.querySelector('.draft')?.value||'');
    row['跟进状态']=locked?'暂停联系':c.querySelector('.stage').value;
    row['下一步备注']=c.querySelector('.notes').value;
    row['下次跟进日期']=stopped(c)?'':c.querySelector('.due').value;
@@ -989,6 +1392,7 @@ function download(make,type,name){
 }
 document.querySelector('#download').onclick=()=>download(()=>followCsv(cards),'text/csv','客户清单-本轮跟进.csv');
 document.querySelector('#saveProgress').onclick=()=>download(progressPage,'text/html','客户跟进-'+today()+'.html');
+if(!cards.length)document.querySelector('#download').disabled=true;
 for(const c of cards){
  const stage=c.querySelector('.stage'),notes=c.querySelector('.notes'),due=c.querySelector('.due');
  const bodyCopy=c.querySelector('.bodyCopy');
@@ -1032,16 +1436,41 @@ def render(report):
     def link(url, label):
         return f'<a href="{esc(url)}" rel="noopener noreferrer" target="_blank">{esc(label)}</a>'
     counts = report['counts']
+    targeted = 'targetCount' in report
     parts = [HEAD, '<header><small>跨境营销　/　企业获客　·　'+report['market']+'</small>',
-             '<h1>'+esc(report['product'])+' · 开发信</h1>',
-             f'<p>{esc(report["audience"])}　·　{counts["total"]} 家企业　·　{counts["email"]} 家有商务邮箱　·　{counts["form"]} 家仅有表单</p>',
-             f'<p class="muted">浏览器摘录 {counts.get("browser",0)} 家　·　程序读取 {counts.get("reader",0)} 家　·　采购或供应商邮箱 {counts.get("purchasing",0)} 家　·　新供应商表单 {counts.get("supplierForms",0)} 家</p>',
+             '<h1>'+esc(report['product'])+' · 开发信</h1>']
+    if targeted:
+        parts.extend(['<p class="summary">'+target_summary(report)+'</p>',
+                      '<p class="muted">'+esc(report['audience'])+'　·　'+target_detail(report)+'</p>'])
+        if counts['gap']:
+            request = (f"从本次对话已保存的获客进度继续。目标 {report['targetCount']} 家，已核实 {counts['qualified']} 家，"
+                       f"还差 {counts['gap']} 家。仅用豆包工作自带浏览器新开公开页面，换一批渠道找新企业。"
+                       "按主体去重，不重访已拒绝或受限的站点。逐家保存官网品类和采购邮箱或新供应商入口两项依据。"
+                       "销售转介不计入目标。逐家写开发信或申请文案，合并到全新目录并报告剩余缺口。"
+                       "不发信、不提交表单，不开启远程调试。")
+            parts.append(f'<details><summary>继续补查 · 还差 {counts["gap"]} 家</summary>'
+                         '<p class="muted">将下面的文字发回豆包原对话。使用本轮记录续查，不需要另贴名单。</p>'
+                         f'<textarea readonly id="resumeText" aria-label="本轮补查要求">{esc(request)}</textarea>'
+                         '<button type="button" class="copy" id="copyResume">复制补查要求</button>'
+                         '<output id="resumeState" aria-live="polite"></output></details>')
+    else:
+        parts.extend([f'<p>{esc(report["audience"])}　·　{counts["total"]} 家企业　·　{counts["email"]} 家有商务邮箱　·　{counts["form"]} 家仅有表单</p>',
+                      f'<p class="muted">浏览器摘录 {counts.get("browser",0)} 家　·　程序读取 {counts.get("reader",0)} 家　·　采购或供应商邮箱 {counts.get("purchasing",0)} 家　·　新供应商表单 {counts.get("supplierForms",0)} 家</p>'])
+    if report.get('issues'):
+        parts.append('<details><summary>查看待核对的输入（'+str(len(report['issues']))+'）</summary><ul>')
+        parts.extend('<li>'+esc(x)+'</li>' for x in issue_lines(report))
+        parts.append('</ul></details>')
+    parts.extend([
              '<p class="muted">待审草稿，未发信。请核对发件身份、联系方式用途和许可，收到拒绝后停止联系。展开「跟进记录」设置日期和备注。</p>',
              '<p class="muted">本页不自动保存。关闭前下载进度副本，下次打开最新的 HTML 副本继续。副本包含全部客户资料，请妥善保管。</p>',
              '</header><nav><input id="query" type="search" aria-label="搜索公司或邮箱" placeholder="搜索公司或邮箱">',
-             '<select aria-label="按核对状态筛选"><option value="">全部状态</option>']
-    parts.extend(f'<option value="{key}">{name} · {counts[key]}</option>' for key,name in STATUS.items())
+             '<select aria-label="按核对状态筛选"><option value="">全部状态</option>'])
+    parts.extend(f'<option value="{key}">{name} · {counts[key]}</option>' for key,name in STATUS.items()
+                 if key!='application' or counts.get(key))
     parts.append('</select><select id="route" aria-label="按联系用途或跟进状态筛选"><option value="">全部用途</option>')
+    if targeted:
+        parts.append('<option value="qualified">已核实</option><option value="backup">备选</option>'
+                     '<option value="ready">待审提案</option><option value="entry">全部新供应商入口</option>')
     parts.extend(f'<option>{kind}</option>' for kind in dict.fromkeys(
         channel(row) for row in report['companies'] if row['status']!='restricted'))
     parts.append('<option value="follow">待跟进</option><option value="today">今天到期</option>'
@@ -1056,11 +1485,22 @@ def render(report):
         record['开发信主题'] = record['开发信正文'] = ''
         encoded = esc(json.dumps(record,ensure_ascii=False,separators=(',',':')))
         route = channel(row)
-        parts.append(f'<article data-status="{row["status"]}" data-channel="{route}" data-record="{encoded}">'
+        detail=''
+        if targeted:
+            group='qualified' if row['qualified'] else 'restricted' if row['status']=='restricted' else 'backup'
+            ready='yes' if row['draftReady'] else 'no'
+            entry='yes' if (row.get('application') or {}).get('kind')=='supplier' else 'no'
+            detail=f' data-group="{group}" data-ready="{ready}" data-entry="{entry}"'
+        parts.append(f'<article data-status="{row["status"]}" data-channel="{route}"{detail} data-record="{encoded}">'
                      f'<aside><span class="badge">{route}</span><span class="origin">{method_label(row)}</span>'
                      f'<h2>{i:02d}　{esc(row["name"])}</h2>'+link(row['url'],urlsplit(row['url']).hostname))
+        if targeted:
+            parts.append(f'<p><strong>{row["qualification"]}</strong>　<small>输入第 {row["inputIndex"]} 条</small></p>')
         if row['reason']:
             parts.append('<p>'+esc(row['reason'])+'</p>')
+        if row.get('fit'):
+            parts.append('<p class="source">品类原文　'+esc(row['fit']['quote'])+
+                         link(row['fit']['source'],'品类来源')+'</p>')
         parts.append('<ul>')
         for e in row['emails']:
             parts.append(f'<li><strong>{esc(e["email"])}</strong><br><small>{e["role"]}　'+
@@ -1080,12 +1520,19 @@ def render(report):
                 parts.append('<p class="source">'+esc(e['quote'])+link(e['source'],'来源')+'</p>')
         parts.append('</aside><section>')
         if row['subject']:
-            subject,body = ('内部标题','供应商表单留言') if route=='新供应商表单' else ('主题','正文')
+            if targeted:
+                parts.append('<p><strong>'+row['draftState']+'</strong></p>')
+            message=message_kind(row)
+            subject,body = ('内部标题',message) if message else ('主题','正文')
             actions = ('<button class="bodyCopy">只复制留言</button><button class="copy">复制标题和留言</button>'
-                       if route=='新供应商表单' else '<button class="copy">复制开发信</button>')
+                       if message=='供应商表单留言' else
+                       '<button class="bodyCopy">只复制文案</button><button class="copy">复制标题和文案</button>'
+                       if message else '<button class="copy">复制开发信</button>')
             parts.append('<label>'+subject+'<input class="subject" value="'+esc(row['subject'])+'"></label>'
                          '<label>'+body+'<textarea class="draft">'+esc(row['body'])+'</textarea></label>'
                          '<footer>'+actions+'<output aria-live="polite"></output></footer>')
+        elif targeted and row['status']!='restricted':
+            parts.append('<h2>'+row['draftState']+'</h2><p>本条保留证据，资料补齐后再生成草稿。</p>')
         else:
             parts.append('<h2>暂停联系</h2><p>保留官网和核对结果，未生成开发信。</p>')
         locked = row['status']=='restricted'
@@ -1107,14 +1554,38 @@ def run(payload, out):
     dest.mkdir(mode=0o700,parents=True)
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
         rows = list(pool.map(scan,companies))
+    targeted = 'targetCount' in spec
+    if targeted:
+        # A second domain for the same named business cannot raise the target count.
+        # Keep its best self-contained evidence, never pool quotes across domains.
+        distinct={}
+        def rank(r):
+            return (r['status']=='restricted',r['qualified'],r['draftReady'],channel(r)=='采购或供应商邮箱')
+        for row in rows:
+            qualify(spec,row)
+            key=re.sub(r'[\W_]+','',row['name'].casefold()) or row['url']
+            previous=distinct.get(key)
+            if not previous or rank(row)>rank(previous):
+                distinct[key]=row
+            if previous:
+                spec['issues'].append(dict(index=row['inputIndex'],reason='企业同名，按一家核对，未跨域合并摘录。'))
+        rows=list(distinct.values())
     for row in rows:
         row.update(draft(spec,row))
+    invalid=sum(bool(e.get('discarded')) for e in spec.get('issues',[]))
     counts = {k:sum(row['status']==k for row in rows) for k in STATUS}
-    counts.update(input=total,total=len(rows),duplicates=total-len(rows),
+    counts.update(input=total,total=len(rows),duplicates=total-len(rows)-invalid,
                   browser=sum(r['method']=='browser' for r in rows),reader=sum(r['method']=='reader' for r in rows),
                   purchasing=sum(channel(r)=='采购或供应商邮箱' for r in rows),
-                  supplierForms=sum(channel(r)=='新供应商表单' for r in rows),
+                  supplierEntries=sum((r.get('application') or {}).get('kind')=='supplier' for r in rows),
+                  supplierForms=sum(supplier_form(r) for r in rows),
                   addresses=sum(len(r['emails']) for r in rows),drafts=sum(bool(r['subject']) for r in rows))
+    if targeted:
+        n=sum(r['qualified'] for r in rows)
+        counts.update(qualified=n,gap=max(0,spec['targetCount']-n),backup=len(rows)-n-counts['restricted'],
+                      invalid=invalid,readyDrafts=sum(r['draftReady'] for r in rows),
+                      emailDrafts=sum(r['draftReady'] and channel(r)=='采购或供应商邮箱' for r in rows),
+                      referralDrafts=sum(r['referralDraft'] for r in rows))
     checked = dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds').replace('+00:00','Z')
     report = dict(**spec,checkedAt=checked,counts=counts,companies=rows,sent=False)
     write_text(report,dest)
