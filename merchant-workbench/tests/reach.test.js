@@ -72,7 +72,7 @@ test('campaign runs the case-study step before rendering and requires support fo
     method: 'auto',
   })
   for (const item of [
-    'spotdesk-product-studio-534',
+    'spotdesk-product-studio-535',
     '来源、日期和互动数',
     '无证据不能标热门',
     '测试方向',
@@ -174,7 +174,7 @@ test('lead search and supplied companies are mutually exclusive, with public bus
     指定官网: ['https://north.example.org/', 'https://west.example.org/'],
   })
   for (const item of [
-    'spotdesk-acquisition-534',
+    'spotdesk-acquisition-535',
     '全部指定官网',
     '不额外找站',
     '--prospects --input',

@@ -596,6 +596,44 @@ class ProspectsTest(unittest.TestCase):
         self.assertFalse(report['companies'][9]['qualified'])
         self.assertEqual(p.message_kind(report['companies'][10]),'供应商申请文案')
 
+    def test_dedicated_product_catalog_heading_and_vendor_dropdown(self):
+        rows=[]
+        for path,label in [('products',''),('products/',''),('supplier',''),('products',' Email *')]:
+            row=target_company(len(rows))
+            row['fit']=dict(source=row['url']+path,quote='PRODUCT CATEGORIES Home Remedy Kits Cleaning Supplies'+label)
+            rows.append(row)
+        report=self.collect(target_batch(rows))
+        self.assertEqual([x['qualified'] for x in report['companies']],[True,True,False,False])
+        self.assertFalse(self.calls)
+
+    def test_marketing_title_and_downstream_customer_setup_are_not_submission(self):
+        rows=[target_company(i,'supplier','Become a Supplier') for i in range(5)]
+        rows[0]['reason']+='。该表单经核实为下游客户开户。'
+        rows[1]['reason']+='。公开页未见独立新品申请表。'
+        rows[2]['browser'][0]['quote']+=' Become a Trusted Partner'
+        rows[3]['browser'][0]['quote']+=' Become a Trusted Partner. Submit your application.'
+        rows[4]['reason']+=' Confirmed as downstream customer onboarding.'
+        report=self.collect(target_batch(rows))
+        self.assertEqual([x['qualified'] for x in report['companies']],[False,False,False,True,False])
+        self.assertEqual(report['counts']['readyDrafts'],1)
+
+    def test_public_numeric_catalog_tab_is_only_an_additional_browser_reference(self):
+        x=target_company(0,'form','Prospective Vendor Follow Up Form')
+        x['browser'].append(dict(kind='supplier',source=x['url']+'Index.aspx?tab=12345',
+                                 quote='Vendor partnerships and current dealers'))
+        result=self.collect(target_batch([x]))
+        self.assertEqual(result['counts']['qualified'],1)
+        self.assertEqual(result['counts']['supplierForms'],0)
+        for link in ['Index.aspx?tab=12345&login=1','Index.aspx?tab=','Index.aspx?tab=user','admin?tab=1']:
+            with self.assertRaises(ValueError):
+                p.website(HOME+link,browser=True)
+        self.assertFalse(self.calls)
+
+    def test_ask_for_form_requirements_but_not_contact_information(self):
+        self.assertTrue(p.valid_ask('Could you confirm what the contact form needs next?'))
+        self.assertFalse(p.valid_ask('Could you tell me what the contact form needs and your email?'))
+        self.assertFalse(p.valid_ask('Could you provide your contact information?'))
+
     def test_target_vendor_category_options_do_not_establish_what_the_buyer_sells(self):
         menu=[
             'Category: --Select Category-- Cables Home Office Tools Kitchen',

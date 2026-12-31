@@ -200,7 +200,8 @@ def website(url, hosts=None, *, browser=False):
     path = unquote(p.path)
     # Compare the raw path and query, without decoding, case folding or
     # dropping duplicate/blank parameters. Never generalize a submit prefix.
-    if browser and ('#' in url or ('?' in url and (p.path,p.query) not in BROWSER_VIEWS
+    public_tab = p.path=='/Index.aspx' and re.fullmatch(r'tab=[0-9]{1,7}',p.query)
+    if browser and ('#' in url or ('?' in url and (p.path,p.query) not in BROWSER_VIEWS and not public_tab
                                    and not re.fullmatch(r'storeid=[0-9]{1,5}',p.query))):
         raise ValueError('仅允许同域公开页面及明确支持的厂商登记路由，请移除其他查询参数。')
     info_page = browser and not p.query and BROWSER_PRODUCT_PAGE.fullmatch(p.path)
@@ -525,7 +526,7 @@ def valid_ask(value):
             and re.fullmatch(r"(?:could|would|should|what|which|how|do|does|is|are|can|may|who|when) "
                              r"[a-z][a-z ,'-]*(?: & [a-z][a-z ,'-]*)?[a-z]\?",value.strip(' '),re.I|re.ASCII)
             and not INSTRUCTION.search(value)
-            and not re.search(r'\b(?:contact|address|phone|mobile(?![- ]electronics accessories\b)|'
+            and not re.search(r'\b(?:contact(?! form (?:needs|requires)\b)|address|phone|mobile(?![- ]electronics accessories\b)|'
                               r'e[- ]?mail|whatsapp|telegram|'
                               r'call|text|fax|links?|url|http|https|www|website|dot|dm|cc|bcc|'
                               r'bank|account|payment|transfer|confidential|private|forward|'
@@ -553,9 +554,15 @@ def read_fit(origin, item, company_name='', *, browser=True):
     if evidence['kind']=='restricted':
         raise Restricted()
     text = evidence['quote']
+    # A public catalog can be headed "Product Categories". Require a dedicated
+    # collection page, meaningful text and no signs of an application form.
+    catalog_heading = (browser and re.fullmatch(r'/(?:products|categories|catalog)/?',urlsplit(evidence['source']).path,re.I)
+                       and re.match(r'^product categories [a-z]',text,re.I)
+                       and len(text.split())>=6 and not re.search(
+                           r'[*?]|\b(?:company|email|applicant|supplier|vendor|application|select|choose|form|your)\b',text,re.I))
     if (len(text)<6 or len(re.findall(r'[^\W\d_]',text))<3
             or CATEGORY_PROMPT.search(text)
-            or (CATEGORY_MENU.match(text) and not RANGE_STATEMENT.search(text))
+            or (CATEGORY_MENU.match(text) and not catalog_heading and not RANGE_STATEMENT.search(text))
             or re.search(r'[<>@]|(?:https?://|www\.|mailto:|[\w-]+\.(?:com|org|net|biz)\b|'
                          r'(?:\d[ ().+-]*){8}|(?:token|password|session|secret)\s*=)',text,re.I)
             or INSTRUCTION.search(text) or re.search(r'\b(?:login|sign in|supplier portal)\b',text,re.I)
@@ -721,12 +728,21 @@ def browser_result(company):
             row['excerpts'].append(item)
     # A vendor headline must not overrule a contradictory on-site check of the destination.
     disputed = ('inputIndex' in row and row['application'] and re.search(
-        r'(?:未发现|未找到|没有|未确认|未能确认|无法核实|找不到)(?:公开|明确|实际|可用|任何|有效){0,3}'
+        r'(?:未发现|未找到|未见|未提供|没有|未确认|未能确认|无法核实|找不到)(?:独立|公开|明确|实际|可用|任何|有效){0,3}'
         r'(?:新品|新供应商|供货商)(?:申请|提报|提交|接洽)(?:表单?|渠道|入口)|'
-        r'(?:实访为|仅为|仅供|实际是|实际为|仅支持)(?:下游)?(?:零售商?|经销商|代理商|或|及|/){1,6}(?:开户|注册)|'
+        r'(?:实访为|核实为|仅为|仅供|实际是|实际为|仅支持)(?:下游)?(?:客户|零售商?|经销商|代理商|或|及|/){1,6}(?:开户|注册)|'
+        r'(?:verified|confirmed|only) (?:as )?(?:a )?(?:downstream )?(?:customer|reseller|dealer) '
+        r'(?:account (?:setup|registration)|onboarding)|'
         r'(?:reseller|dealer) (?:onboarding|registration|signup) only\b|'
         r'no (?:public |confirmed )?(?:new )?(?:supplier|vendor|product) (?:intake|submission|application) '
         r'(?:page|route|form|channel) (?:was )?(?:found|confirmed)',row['reason'],re.I))
+    if ('inputIndex' in row and row['application'] and not disputed
+            and re.search(r'\b(?:become a trusted partner|long[- ]established relationships)\b',
+                          row['application']['label'],re.I)):
+        # A promotional welcome alone doesn't prove that an intake route exists.
+        disputed = not any(e['kind'] in ('supplier','form') and re.search(
+            r'\b(?:application|registration|apply|submit|form|proposal|intake)\b',e['quote'],re.I)
+                            for e in row['excerpts'])
     if disputed:
         row['forms']=[url for url in row['forms'] if url!=row['application']['url']]
         row['application']=None
@@ -740,7 +756,7 @@ def browser_result(company):
     else:
         row.update(status='none',note='未确认可用的职能邮箱或表单。')
     if disputed:
-        row['note'] += ' 现场核查与申请页标题不一致，已排除该入口。'
+        row['note'] += ' 申请页与实际用途不一致或仅有欢迎语，未确认新品受理流程。'
     if rejected:
         row['note'] += ' 已排除用途不符或依据不足的摘录。'
     row['label'] = STATUS[row['status']]
